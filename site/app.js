@@ -556,7 +556,7 @@ window.addEventListener('hashchange', () => { window.scrollTo(0, 0); render(); }
 // Re-drawing the page you're on keeps your place: the old height is held while new content
 // (concept map, pictures) settles, and the scroll position is put back. Moving to a new page starts at the top.
 let lastRenderKey = '';
-const ANCHOR_SEL = '.card, .section, .tabs-bar';
+const ANCHOR_SEL = '.card, .section';
 function pickAnchor(view) {
   const line = 140; // just under the pinned header + tabs
   const els = [...view.querySelectorAll(ANCHOR_SEL)];
@@ -1138,14 +1138,13 @@ const STEP_SUB = { 'Add material': 'Drop in your slides, a PDF, notes or photos.
   Pretest: 'A quick guess-first quiz. Wrong answers are fine: they prime your memory.', 'Learn step by step': 'Short guided lessons with a check after each step.',
   Flashcards: 'Answer from memory. This is what makes it stick.', 'Explain it back': 'Explain it in your own words, like teaching a friend.', 'Practice exam': 'Mixed questions across the whole lecture.' };
 
-// Four plain tabs. Route keys stay the same so old links keep working; Learn and Practice hold a row of modes.
-const STAGES = [
-  { k: 'learn', label: 'Learn', ico: 'lessons', tabs: ['lessons', 'learn', 'videos', 'pretest'], home: 'lessons' },
-  { k: 'practice', label: 'Practice', ico: 'recall', tabs: ['recall', 'cram', 'exam', 'teach', 'progress'], home: 'recall' },
-  { k: 'tutor', label: 'Tutor', ico: 'tutor', tabs: ['tutor'], home: 'tutor' },
-  { k: 'files', label: 'Files', ico: 'sources', tabs: ['sources'], home: 'sources' },
+// One flat list of modes, grouped. Desktop: a left sidebar. Phone: one scrollable row. Route keys stay the same so old links keep working.
+const SIDE = [
+  { label: 'Learn', tabs: ['lessons', 'learn', 'videos', 'pretest'] },
+  { label: 'Practice', tabs: ['recall', 'cram', 'exam', 'teach'] },
+  { label: 'Notebook', tabs: ['tutor', 'progress', 'sources'] },
 ];
-const stageOf = (tab) => (tab === 'deep' ? STAGES[0] : tab === 'checkin' ? STAGES[1] : STAGES.find((s) => s.tabs.includes(tab)) || STAGES[3]);
+const NARROW = '(max-width: 899px)';
 const KIT_TABS = ['cram', 'pretest', 'lessons', 'deep', 'learn', 'videos', 'recall', 'teach', 'exam', 'progress', 'checkin'];
 // "Up next": one button that always knows the right next thing for this lecture.
 function upNext(nb) {
@@ -1167,42 +1166,41 @@ function continueHTML(nb, tab) {
 }
 function renderNotebook(nb, tab, arg) {
   if (tab === 'learn' && nb.digest && !nb.progress.learn) { nb.progress.learn = true; save(nb); }
-  const next = { tab: upNext(nb).href.split('/')[3] }; const due = dueCards(nb).length; const sg = stageOf(tab);
+  const next = { tab: upNext(nb).href.split('/')[3] }; const due = dueCards(nb).length;
   const modeHref = (k) => (k === tab && ['deep', 'checkin'].includes(tab) ? `${tab}/${encodeURIComponent(arg ?? '')}` : k);
+  const item = (k) => {
+    const l = TABS.find((x) => x[0] === k)[1].replace(/^\S+\s/, ''); const kit = !nb.digest && KIT_TABS.includes(k);
+    const on = k === tab || (k === 'lessons' && tab === 'deep') || (k === 'recall' && tab === 'checkin');
+    const badge = k === 'recall' && due ? `<span class="badge">${due}</span>` : k === 'cram' && cramIsNew() ? '<span class="badge new-badge">NEW</span>' : '';
+    return `<a href="#/nb/${nb.id}/${modeHref(k)}" class="side-it${on ? ' on' : ''}${kit ? ' needs-kit' : ''}${k === 'pretest' && nb.pretest.done ? ' quiet' : ''}"${on ? ' aria-current="page"' : ''}${kit ? ' title="Build the study kit first"' : ''}>${icon(k)}<span class="side-l">${l}</span>${badge}${!on && k === next.tab ? '<span class="next-dot" title="Your next step"></span>' : ''}</a>`;
+  };
   $('#view').innerHTML = `
-    <div class="nb-head">
-      <div class="nb-head-main">
-        <a href="#/" class="small back-link">← Notebooks</a>
-        <input class="nb-title-input" id="nbTitleEdit" value="${esc(nb.title)}" size="${Math.max(12, nb.title.length + 2)}" aria-label="Notebook title">
-        <div class="small muted">${nb.course ? `${esc(nb.course)} · ` : ''}${pct(nbMastery(nb))}% mastered${due ? ` · ${due} due` : ''}</div>
+    <div class="nb-layout">
+      <nav class="nb-side" aria-label="Notebook sections">
+        <a href="#/" class="side-back"><span aria-hidden="true">←</span> All notebooks</a>
+        ${SIDE.map((g) => `<div class="side-group"><div class="side-h">${g.label}</div>${g.tabs.map(item).join('')}</div>`).join('')}
+      </nav>
+      <div class="nb-main">
+        <div class="nb-head">
+          <div class="nb-head-main">
+            <a href="#/" class="small back-link">← Notebooks</a>
+            <input class="nb-title-input" id="nbTitleEdit" value="${esc(nb.title)}" size="${Math.max(12, nb.title.length + 2)}" aria-label="Notebook title">
+            <div class="small muted">${nb.course ? `${esc(nb.course)} · ` : ''}${pct(nbMastery(nb))}% mastered${due ? ` · ${due} due` : ''}</div>
+          </div>
+          <details class="nb-menu"><summary class="icon-btn quiet" aria-label="Notebook options" title="Notebook options">${icon('more')}</summary>
+            <div class="nb-menu-box"><button class="btn sm ghost" data-act="nb-rename">Rename</button><button class="btn sm ghost danger" data-act="del-nb" data-id="${nb.id}">${icon('trash')} Delete notebook</button></div></details>
+        </div>
+        ${continueHTML(nb, tab)}
+        <div id="tab"></div>
       </div>
-      <details class="nb-menu"><summary class="icon-btn quiet" aria-label="Notebook options" title="Notebook options">${icon('more')}</summary>
-        <div class="nb-menu-box"><button class="btn sm ghost" data-act="nb-rename">Rename</button><button class="btn sm ghost danger" data-act="del-nb" data-id="${nb.id}">${icon('trash')} Delete notebook</button></div></details>
-    </div>
-    ${continueHTML(nb, tab)}
-    <div class="tabs-sentinel" aria-hidden="true"></div>
-    <div class="tabs-bar">
-      <nav class="tabs nb-tabs" role="tablist" aria-label="Notebook sections">${STAGES.map((st) => { const on = sg.k === st.k; const target = on ? modeHref(tab) : st.tabs.includes(next.tab) ? next.tab : st.home;
-        return `<a href="#/nb/${nb.id}/${target}" class="${on ? 'on' : ''}" role="tab" aria-selected="${on}">${icon(st.ico)}<span>${st.label}</span>${st.k === 'practice' && due ? `<span class="badge">${due}</span>` : ''}${!on && st.tabs.includes(next.tab) ? '<span class="next-dot" title="Your next step is here"></span>' : ''}</a>`; }).join('')}</nav>
-    </div>
-    ${sg.tabs.length > 1 ? `<nav class="modes" aria-label="${sg.label} modes">${sg.tabs.map((k) => { const l = TABS.find((x) => x[0] === k)[1]; const kit = !nb.digest && KIT_TABS.includes(k);
-      const on = k === tab || (k === 'lessons' && tab === 'deep') || (k === 'recall' && tab === 'checkin');
-      return `<a href="#/nb/${nb.id}/${k}" class="mode ${on ? 'on' : ''} ${kit ? 'needs-kit' : ''} ${k === 'pretest' && nb.pretest.done ? 'quiet' : ''}" ${kit ? 'title="Build the study kit first"' : ''}>${icon(k)}<span>${l.replace(/^\S+\s/, '')}</span>${k === 'recall' && due ? `<span class="badge">${due}</span>` : ''}${k === 'cram' && cramIsNew() ? '<span class="badge new-badge">NEW</span>' : ''}</a>`; }).join('')}</nav>` : ''}
-    <div id="tab"></div>`;
-  const tabsEl = $('.tabs');
-  if (tabsEl) {
-    const fades = () => { tabsEl.classList.toggle('fade-l', tabsEl.scrollLeft > 4); tabsEl.classList.toggle('fade-r', tabsEl.scrollLeft + tabsEl.clientWidth < tabsEl.scrollWidth - 4); };
-    const on = tabsEl.querySelector('a.on');
-    if (on) { tabsEl.style.scrollBehavior = 'auto'; tabsEl.scrollLeft = Math.max(0, on.offsetLeft - (tabsEl.clientWidth - on.offsetWidth) / 2); tabsEl.style.scrollBehavior = ''; }
-    fades(); tabsEl.addEventListener('scroll', fades, { passive: true });
-    // solid strip behind the tabs once they're pinned under the header
-    UI.tabsIO?.disconnect(); const bar = tabsEl.closest('.tabs-bar'); const mark = $('.tabs-sentinel');
-    const topbar = $('.topbar'); if (topbar) document.documentElement.style.setProperty('--topbar-h', topbar.offsetHeight + 'px');
-    if (mark && bar && 'IntersectionObserver' in window) {
-      const pin = parseFloat(getComputedStyle(bar).top) || 56;
-      UI.tabsIO = new IntersectionObserver(([e]) => bar.classList.toggle('stuck', !e.isIntersecting && e.boundingClientRect.top < pin + 1), { rootMargin: `-${Math.round(pin) + 1}px 0px 0px 0px`, threshold: 0 });
-      UI.tabsIO.observe(mark);
-    }
+    </div>`;
+  const topbar = $('.topbar'); if (topbar) document.documentElement.style.setProperty('--topbar-h', topbar.offsetHeight + 'px');
+  const side = $('.nb-side');
+  if (side && matchMedia(NARROW).matches) {
+    const fades = () => { side.classList.toggle('fade-l', side.scrollLeft > 4); side.classList.toggle('fade-r', side.scrollLeft + side.clientWidth < side.scrollWidth - 4); };
+    const on = side.querySelector('a.on');
+    if (on) side.scrollLeft = Math.max(0, on.offsetLeft - (side.clientWidth - on.offsetWidth) / 2);
+    fades(); side.addEventListener('scroll', fades, { passive: true });
   }
   $('#nbTitleEdit').addEventListener('change', async (e) => { nb.title = e.target.value.trim() || 'Untitled notebook'; await save(nb); });
   const needsKit = KIT_TABS.includes(tab) && !nb.digest;
@@ -4703,7 +4701,7 @@ function pmPlace() {
   const el = document.getElementById('pomoPill'); if (!el || el.hidden || el.classList.contains('drag')) return;
   const pad = 12, W = document.documentElement.clientWidth, H = window.innerHeight;
   const bar = document.querySelector('.topbar'); let top = (bar ? bar.offsetHeight : 56) + 10;
-  const tabs = document.querySelector('.tabs-bar'); // on notebook pages, sit below where the tab bar pins, so it never needs to move while you scroll
+  const tabs = matchMedia(NARROW).matches ? document.querySelector('.nb-side') : null; // on phone notebook pages, sit below where the mode row pins
   if (tabs && tabs.offsetHeight) top += tabs.offsetHeight;
   const probe = UI.pmProbe || (UI.pmProbe = Object.assign(document.createElement('div'), { style: 'position:fixed;bottom:0;height:env(safe-area-inset-bottom,0px);pointer-events:none;visibility:hidden' }));
   if (!probe.isConnected) document.body.appendChild(probe);
