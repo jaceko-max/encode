@@ -212,15 +212,15 @@ function rankInfo(xp = S.meta.xp) {
 function level() { return tierAt(S.meta.xp) + 1; } // kept for the dashboard summary
 const PRISM_GRAD = 'linear-gradient(120deg, #ff5f8f, #ffd166, #5cf28a, #5ff2ff, #a78bfa)';
 const THEMES = [
-  { id: 'crystal', name: 'Crystal', g1: '#4f7dff', g2: '#3dd6f5', a: '#4fa8ff', la: '#3b5bdb', at: 0 },
-  { id: 'quartz', name: 'Rose Quartz', g1: '#ff7eb6', g2: '#ffc2dc', a: '#ff9cc8', la: '#c2255c', at: 3 },
-  { id: 'topaz', name: 'Topaz', g1: '#f59e0b', g2: '#fde68a', a: '#fbbf24', la: '#b45309', at: 6 },
-  { id: 'amethyst', name: 'Amethyst', g1: '#a78bfa', g2: '#e9d5ff', a: '#c4b5fd', la: '#6d28d9', at: 9 },
-  { id: 'sapphire', name: 'Sapphire', g1: '#3b82f6', g2: '#93c5fd', a: '#60a5fa', la: '#1d4ed8', at: 12 },
-  { id: 'emerald', name: 'Emerald', g1: '#10b981', g2: '#6ee7b7', a: '#34d399', la: '#047857', at: 15 },
-  { id: 'ruby', name: 'Ruby', g1: '#fb3b5c', g2: '#fda4af', a: '#fb7185', la: '#be123c', at: 18 },
-  { id: 'diamond', name: 'Diamond', g1: '#a5f3fc', g2: '#ffffff', a: '#cffafe', la: '#0e7490', at: 21 },
-  { id: 'prism', name: 'Prism', g1: '#ff5f8f', g2: '#5ff2ff', a: '#a5b4fc', la: '#5b3fd1', at: 24, prism: true },
+  { id: 'crystal', name: 'Crystal', g1: '#4f7dff', g2: '#3dd6f5', a: '#4fa8ff', at: 0 },
+  { id: 'quartz', name: 'Rose Quartz', g1: '#ff7eb6', g2: '#ffc2dc', a: '#ff9cc8', at: 3 },
+  { id: 'topaz', name: 'Topaz', g1: '#f59e0b', g2: '#fde68a', a: '#fbbf24', at: 6 },
+  { id: 'amethyst', name: 'Amethyst', g1: '#a78bfa', g2: '#e9d5ff', a: '#c4b5fd', at: 9 },
+  { id: 'sapphire', name: 'Sapphire', g1: '#3b82f6', g2: '#93c5fd', a: '#60a5fa', at: 12 },
+  { id: 'emerald', name: 'Emerald', g1: '#10b981', g2: '#6ee7b7', a: '#34d399', at: 15 },
+  { id: 'ruby', name: 'Ruby', g1: '#fb3b5c', g2: '#fda4af', a: '#fb7185', at: 18 },
+  { id: 'diamond', name: 'Diamond', g1: '#a5f3fc', g2: '#ffffff', a: '#cffafe', at: 21 },
+  { id: 'prism', name: 'Prism', g1: '#ff5f8f', g2: '#5ff2ff', a: '#a5b4fc', at: 24, prism: true },
 ];
 const TITLES = [
   { id: 'fresh', name: 'Fresh Mind', at: 0 }, { id: 'notes', name: 'Note Taker', at: 1 }, { id: 'flipper', name: 'Card Flipper', at: 4 },
@@ -248,14 +248,8 @@ const myTitle = () => { const t = TITLES.find((x) => x.id === prof().title); ret
 const myPlate = () => { const p = PLATES.find((x) => x.id === prof().plate); return p && owned(p) ? p : PLATES[0]; };
 let themeKey = '';
 function applyTheme() {
-  const t = myTheme(); const light = LOOK.theme === 'light'; const key = t.id + (light ? ':l' : ':d'); if (themeKey === key) return; themeKey = key;
+  const t = myTheme(); if (themeKey === t.id) return; themeKey = t.id;
   const st = document.documentElement.style;
-  if (light) { // calm: one solid accent, dark enough for white text and for links on white
-    st.setProperty('--grad', t.prism ? PRISM_GRAD : t.la); st.setProperty('--accent', t.la); st.setProperty('--accent-2', t.la); st.setProperty('--glow-tint', t.la);
-    st.setProperty('--accent-soft', `color-mix(in srgb, ${t.la} 10%, #fff)`); st.setProperty('--accent-text', '#fff');
-    return;
-  }
-  ['--accent-soft', '--accent-text'].forEach((v) => st.removeProperty(v));
   st.setProperty('--grad', t.prism ? PRISM_GRAD : `linear-gradient(135deg, ${t.g1}, ${t.g2})`);
   st.setProperty('--accent', t.a); st.setProperty('--accent-2', t.a); st.setProperty('--glow-tint', t.g1);
 }
@@ -700,8 +694,8 @@ async function shrinkImage(file) {
 }
 const FIT_SIZE = { fill: 'cover', fit: 'contain', stretch: '100% 100%' };
 const LOOK_KEY = 'encode-look-v2';
-const LOOK = { theme: 'light', bg: 'grid', strength: 'balanced', custom: null, own: null, fit: 'fill' };
-try { const saved = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null'); if (saved) Object.assign(LOOK, { theme: saved.theme === 'dark' ? 'dark' : 'light', bg: saved.bg || 'grid', strength: saved.strength || 'balanced', custom: saved.custom || null, own: saved.own || null, fit: FIT_SIZE[saved.fit] ? saved.fit : 'fill' }); } catch { /* private mode */ }
+const LOOK = { theme: 'dark', bg: 'grid', strength: 'balanced', custom: null, own: null, fit: 'fill' };
+try { const saved = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null'); if (saved) Object.assign(LOOK, { bg: saved.bg || 'grid', strength: saved.strength || 'balanced', custom: saved.custom || null, own: saved.own || null, fit: FIT_SIZE[saved.fit] ? saved.fit : 'fill' }); } catch { /* private mode */ }
 const okPhoto = (u) => /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(String(u || ''));
 const cssUrl = (u) => `url(${String(u).replace(/["'()\\\s]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'))})`;
 const okBg = (b) => !!b && (okPhoto(b.url) || (b.web && /^https:\/\/\S+$/i.test(String(b.url || ''))));
@@ -712,12 +706,9 @@ const thumbUrl = (b) => b.thumb || b.url.replace('/1920px-', '/500px-');
 const commonsThumb = (orig) => { const m = String(orig).match(/^(https:\/\/upload\.wikimedia\.org\/wikipedia\/commons)\/([0-9a-f]\/[0-9a-f]{2})\/([^/?#]+)$/); return m ? `${m[1]}/thumb/${m[2]}/${m[3]}/500px-${m[3]}` : orig; };
 function applyLook() {
   const root = document.documentElement;
-  root.dataset.theme = LOOK.theme;
+  root.dataset.theme = 'dark';
   root.dataset.strength = LOOK.strength;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', LOOK.theme === 'light' ? '#f6f7fb' : '#000000');
-  themeKey = ''; if (S.meta) applyTheme();
-  // the black grid belongs to dark mode; light mode's default is a plain, bright page
-  const b = LOOK.bg === 'none' || (LOOK.bg === 'grid' && LOOK.theme === 'light') ? null : findBg(LOOK.bg);
+  const b = LOOK.bg === 'none' ? null : findBg(LOOK.bg);
   let layer = document.getElementById('bgLayer');
   if (!layer) {
     layer = document.createElement('div'); layer.id = 'bgLayer'; layer.className = 'bg-layer'; layer.setAttribute('aria-hidden', 'true');
@@ -745,7 +736,7 @@ function applyLook() {
   img.onerror = () => { if (layer.dataset.bg !== key) return; LOOK.bg = 'grid'; saveLook(); refreshLook(); toast(b.web || b.own ? 'That picture’s website won’t share it, so the grid is back. Save the picture and tap Upload a picture instead.' : 'That background couldn’t load, so the grid is back.'); };
   img.src = b.url;
 }
-function saveLook() { try { localStorage.setItem(LOOK_KEY, JSON.stringify({ theme: LOOK.theme, bg: LOOK.bg, strength: LOOK.strength, custom: LOOK.custom, own: LOOK.own, fit: LOOK.fit })); } catch { /* private mode */ } applyLook(); }
+function saveLook() { try { localStorage.setItem(LOOK_KEY, JSON.stringify({ bg: LOOK.bg, strength: LOOK.strength, custom: LOOK.custom, own: LOOK.own, fit: LOOK.fit })); } catch { /* private mode */ } applyLook(); }
 
 // Search Wikimedia Commons for big, free landscape photos (no AI, no key; runs in the browser).
 const htmlText = (h) => new DOMParser().parseFromString(String(h || ''), 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
@@ -805,13 +796,11 @@ function lookSection() {
   const custom = okBg(LOOK.custom) ? LOOK.custom : null;
   const R = UI.bgSearch || {};
   const own = ownBg();
-  const light = LOOK.theme === 'light';
   return `<div class="look" id="lookBox">
-    <div class="row between"><h3 style="margin:0">Appearance</h3>${seg('look-theme', LOOK.theme, [['light', '☀️ Light'], ['dark', '🌙 Dark']])}</div>
     <h3 style="margin:0">Background</h3>
     <div class="bg-grid">
-      ${light ? `<button type="button" class="bg-opt plain ${['grid', 'none'].includes(LOOK.bg) ? 'on' : ''}" data-act="look-bg" data-v="grid"><span>Plain · default</span></button>`
-        : `${bgButton(BGS[0])}<button type="button" class="bg-opt plain ${LOOK.bg === 'none' ? 'on' : ''}" data-act="look-bg" data-v="none"><span>Plain</span></button>`}
+      ${bgButton(BGS[0])}
+      <button type="button" class="bg-opt plain ${LOOK.bg === 'none' ? 'on' : ''}" data-act="look-bg" data-v="none"><span>Plain</span></button>
       ${own?.thumb ? bgButton(own, 'look-bg', 'data-v="own"') : ''}
       ${custom ? bgButton(custom, 'look-bg', `data-v="${esc(custom.id)}"`) : ''}
       ${BGS.slice(1).map((b) => bgButton(b, 'look-bg', `data-v="${b.id}"`)).join('')}
@@ -838,7 +827,6 @@ function refreshLook() {
   const el = document.getElementById('lookBox'); if (el) el.outerHTML = lookSection();
 }
 ACT['look-bg'] = (el) => { LOOK.bg = el.dataset.v; saveLook(); refreshLook(); };
-ACT['look-theme'] = (el) => { LOOK.theme = el.dataset.v === 'dark' ? 'dark' : 'light'; saveLook(); refreshLook(); };
 ACT['look-fit'] = (el) => { LOOK.fit = el.dataset.v; saveLook(); refreshLook(); };
 ACT['bg-link'] = () => {
   const inp = document.getElementById('bgLink'); const u = (inp?.value || '').trim();
@@ -1170,8 +1158,8 @@ function continueHTML(nb, tab) {
   const tTab = t.href.split('/')[3];
   const cur = steps.indexOf(steps.find((x) => !x.done));
   const dots = `<span class="pdots" aria-hidden="true">${steps.map((x, i) => `<i class="${x.done ? 'done' : i === cur ? 'cur' : ''}" title="${esc(x.label)}${x.done ? ' ✓' : ''}"></i>`).join('')}</span>`;
-  const count = `<span class="small muted">${doneN === steps.length ? 'Path complete ✓' : `${doneN} of ${steps.length} steps done`}</span>`;
-  if (tTab === tab) return `<div class="next-slim">${dots}${count}<span class="small next-on">You’re on the next step</span></div>`;
+  const count = `<span class="small muted">${doneN === steps.length ? 'Path complete ✓' : `${doneN} of ${steps.length} done`}</span>`;
+  if (tTab === tab) return `<div class="next-slim">${dots}${count}<span class="small next-on">· you’re here</span></div>`;
   return `<div class="card next-card">
     <div class="next-txt"><span class="next-k">Up next</span><b>${esc(t.label)}</b>${t.sub ? `<span class="small muted">${esc(t.sub)}</span>` : ''}</div>
     <a class="btn primary lg next-go" href="${esc(t.href)}">Continue studying →</a>
@@ -1262,13 +1250,13 @@ function renderSources(nb, el) {
     ${nb.sources.length ? `<div class="card overview row between">
       <div><h3 style="margin:0">${nb.digest ? (stale ? 'New material added' : 'Study kit ready ✓') : 'Ready to build your study kit'}</h3>
       <div class="small muted">${nb.sources.length} source${nb.sources.length === 1 ? '' : 's'} · ${nb.sources.reduce((a, s) => a + wordCount(s.text), 0).toLocaleString()} words${nb.digest ? ` · ${nb.digest.concepts.length} concepts · ${nb.cards.length} recall cards` : ''}</div></div>
-      ${nb.digest && !stale ? `<div class="row"><button class="btn" data-act="build">↻ Rebuild</button><a class="btn primary" href="#/nb/${nb.id}/${nextStep(nb).tab}">Continue →</a></div>`
+      ${nb.digest && !stale ? `<button class="btn sm" data-act="build">↻ Rebuild</button>`
         : `<button class="btn primary lg" data-act="build">✨ ${nb.digest ? 'Rebuild' : 'Build'} study kit</button>`}
     </div>` : ''}
 
     ${nb.sources.length ? `<div class="card flat" style="padding:0">${nb.sources.map((s) => `
       <div class="src"><span class="ic">${KIND_ICON[s.kind] || '📄'}</span>
-        <div style="flex:1;min-width:0"><div class="nm">${esc(s.name)}</div><div class="small muted">${esc(s.kind)} · ${String(s.text || '').length.toLocaleString()} chars${s.images ? ` · 🖼️ ${num(s.images)} picture${s.images === 1 ? '' : 's'}` : ['pdf', 'pptx'].includes(s.kind) && s.images === undefined ? ' · <span style="color:var(--warn)">no pictures yet: drop this file again to add them</span>' : ''}</div>
+        <div style="flex:1;min-width:0"><div class="nm">${esc(s.name)}</div><div class="small muted">${esc(s.kind)} · ${String(s.text || '').length.toLocaleString()} chars${s.images ? ` · 🖼️ ${num(s.images)} picture${s.images === 1 ? '' : 's'}` : ['pdf', 'pptx'].includes(s.kind) && s.images === undefined ? ' · <span style="color:var(--warn)" title="Drop this file again to add its slide pictures">no pictures</span>' : ''}</div>
         ${UI.preview === s.id ? `<pre>${esc(s.text.slice(0, 6000))}${s.text.length > 6000 ? '\n…' : ''}</pre>` : ''}</div>
         <button class="btn sm ghost" data-act="preview-src" data-id="${s.id}">${UI.preview === s.id ? 'Hide' : 'Preview'}</button>
         <button class="btn sm ghost" data-act="del-src" data-id="${s.id}" aria-label="Remove">✕</button></div>`).join('')}</div>` : ''}
