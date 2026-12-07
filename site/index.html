@@ -1,16 +1,17 @@
 <!doctype html>
-<html lang="en" data-theme="dark" class="has-photo grid-bg">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Etch</title>
   <meta property="og:title" content="Etch: active-learning study tutor">
   <meta name="description" content="Your personal active-learning tutor: add lecture material, see it visually, and lock it in with recall.">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#f6f7fb">
+  <script>/* set light/dark before the first paint so the page doesn't flash */try{var L=JSON.parse(localStorage.getItem('encode-look-v2')||'null');if(L&&L.theme==='dark'){var R=document.documentElement;R.dataset.theme='dark';if(!L.bg||L.bg==='grid')R.className='has-photo grid-bg';document.querySelector('meta[name="theme-color"]').content='#000000';}}catch(e){}</script>
   <link rel="icon" type="image/png" href="favicon.png?v=etch3">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon-maskable-512.png?v=etch3">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -36,7 +37,7 @@
   </header>
   <div id="banner"></div>
   <main id="view" class="wrap"></main>
-  <footer class="site-foot">Created by Ko</footer>
+  <footer class="site-foot" id="siteFoot">Created by Ko</footer>
   <div id="toasts" aria-live="polite"></div>
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true"></div>
 

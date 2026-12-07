@@ -212,15 +212,15 @@ function rankInfo(xp = S.meta.xp) {
 function level() { return tierAt(S.meta.xp) + 1; } // kept for the dashboard summary
 const PRISM_GRAD = 'linear-gradient(120deg, #ff5f8f, #ffd166, #5cf28a, #5ff2ff, #a78bfa)';
 const THEMES = [
-  { id: 'crystal', name: 'Crystal', g1: '#4f7dff', g2: '#3dd6f5', a: '#4fa8ff', at: 0 },
-  { id: 'quartz', name: 'Rose Quartz', g1: '#ff7eb6', g2: '#ffc2dc', a: '#ff9cc8', at: 3 },
-  { id: 'topaz', name: 'Topaz', g1: '#f59e0b', g2: '#fde68a', a: '#fbbf24', at: 6 },
-  { id: 'amethyst', name: 'Amethyst', g1: '#a78bfa', g2: '#e9d5ff', a: '#c4b5fd', at: 9 },
-  { id: 'sapphire', name: 'Sapphire', g1: '#3b82f6', g2: '#93c5fd', a: '#60a5fa', at: 12 },
-  { id: 'emerald', name: 'Emerald', g1: '#10b981', g2: '#6ee7b7', a: '#34d399', at: 15 },
-  { id: 'ruby', name: 'Ruby', g1: '#fb3b5c', g2: '#fda4af', a: '#fb7185', at: 18 },
-  { id: 'diamond', name: 'Diamond', g1: '#a5f3fc', g2: '#ffffff', a: '#cffafe', at: 21 },
-  { id: 'prism', name: 'Prism', g1: '#ff5f8f', g2: '#5ff2ff', a: '#a5b4fc', at: 24, prism: true },
+  { id: 'crystal', name: 'Crystal', g1: '#4f7dff', g2: '#3dd6f5', a: '#4fa8ff', la: '#3b5bdb', at: 0 },
+  { id: 'quartz', name: 'Rose Quartz', g1: '#ff7eb6', g2: '#ffc2dc', a: '#ff9cc8', la: '#c2255c', at: 3 },
+  { id: 'topaz', name: 'Topaz', g1: '#f59e0b', g2: '#fde68a', a: '#fbbf24', la: '#b45309', at: 6 },
+  { id: 'amethyst', name: 'Amethyst', g1: '#a78bfa', g2: '#e9d5ff', a: '#c4b5fd', la: '#6d28d9', at: 9 },
+  { id: 'sapphire', name: 'Sapphire', g1: '#3b82f6', g2: '#93c5fd', a: '#60a5fa', la: '#1d4ed8', at: 12 },
+  { id: 'emerald', name: 'Emerald', g1: '#10b981', g2: '#6ee7b7', a: '#34d399', la: '#047857', at: 15 },
+  { id: 'ruby', name: 'Ruby', g1: '#fb3b5c', g2: '#fda4af', a: '#fb7185', la: '#be123c', at: 18 },
+  { id: 'diamond', name: 'Diamond', g1: '#a5f3fc', g2: '#ffffff', a: '#cffafe', la: '#0e7490', at: 21 },
+  { id: 'prism', name: 'Prism', g1: '#ff5f8f', g2: '#5ff2ff', a: '#a5b4fc', la: '#5b3fd1', at: 24, prism: true },
 ];
 const TITLES = [
   { id: 'fresh', name: 'Fresh Mind', at: 0 }, { id: 'notes', name: 'Note Taker', at: 1 }, { id: 'flipper', name: 'Card Flipper', at: 4 },
@@ -248,8 +248,14 @@ const myTitle = () => { const t = TITLES.find((x) => x.id === prof().title); ret
 const myPlate = () => { const p = PLATES.find((x) => x.id === prof().plate); return p && owned(p) ? p : PLATES[0]; };
 let themeKey = '';
 function applyTheme() {
-  const t = myTheme(); if (themeKey === t.id) return; themeKey = t.id;
+  const t = myTheme(); const light = LOOK.theme === 'light'; const key = t.id + (light ? ':l' : ':d'); if (themeKey === key) return; themeKey = key;
   const st = document.documentElement.style;
+  if (light) { // calm: one solid accent, dark enough for white text and for links on white
+    st.setProperty('--grad', t.prism ? PRISM_GRAD : t.la); st.setProperty('--accent', t.la); st.setProperty('--accent-2', t.la); st.setProperty('--glow-tint', t.la);
+    st.setProperty('--accent-soft', `color-mix(in srgb, ${t.la} 10%, #fff)`); st.setProperty('--accent-text', '#fff');
+    return;
+  }
+  ['--accent-soft', '--accent-text'].forEach((v) => st.removeProperty(v));
   st.setProperty('--grad', t.prism ? PRISM_GRAD : `linear-gradient(135deg, ${t.g1}, ${t.g2})`);
   st.setProperty('--accent', t.a); st.setProperty('--accent-2', t.a); st.setProperty('--glow-tint', t.g1);
 }
@@ -497,6 +503,7 @@ async function refreshStatus() {
 // ───────────────────────── chrome: top bar, toasts, modal ─────────────────────────
 function renderTop() {
   applyTheme(); const rk = rankInfo();
+  if (route().view === 'home' && S.notebooks.length) { $('#topStats').innerHTML = ''; return; }
   $('#topStats').innerHTML = `
     <span class="chip" title="Study streak">${icon('flame', 'flame')} ${streak()}</span>
     <a class="chip rank-chip" href="#/profile" title="${S.meta.xp} XP · your rank and profile">${emblem(rk.i, 16)} ${esc(rk.label)} <span class="bar"><i style="width:${rk.next ? pct(rk.into / rk.need) : 100}%"></i></span></a>`;
@@ -636,8 +643,13 @@ function clearDraft(sel) { const el = typeof sel === 'string' ? document.querySe
 function renderPage() {
   try { renderPageInner(); } finally { restoreDrafts(); }
 }
+function footHTML() {
+  const show = S.status.public && S.notebooks.some((n) => n.digest);
+  return `Created by Ko${show ? ` · <span>Help keep Etch free: <button class="linklike" data-act="donate-info">donate $1</button></span><span data-fund-text></span>` : ''}`;
+}
+function renderFoot() { const f = document.getElementById('siteFoot'); if (!f) return; const h = footHTML(); if (f.dataset.h !== h) { f.dataset.h = h; f.innerHTML = h; } fillFund(); }
 function renderPageInner() {
-  renderTop();
+  renderTop(); renderFoot();
   const r = route();
   if (r.view === 'nb') {
     const nb = getNb(r.id);
@@ -688,8 +700,8 @@ async function shrinkImage(file) {
 }
 const FIT_SIZE = { fill: 'cover', fit: 'contain', stretch: '100% 100%' };
 const LOOK_KEY = 'encode-look-v2';
-const LOOK = { theme: 'dark', bg: 'grid', strength: 'balanced', custom: null, own: null, fit: 'fill' };
-try { const saved = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null'); if (saved) Object.assign(LOOK, { bg: saved.bg || 'grid', strength: saved.strength || 'balanced', custom: saved.custom || null, own: saved.own || null, fit: FIT_SIZE[saved.fit] ? saved.fit : 'fill' }); } catch { /* private mode */ }
+const LOOK = { theme: 'light', bg: 'grid', strength: 'balanced', custom: null, own: null, fit: 'fill' };
+try { const saved = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null'); if (saved) Object.assign(LOOK, { theme: saved.theme === 'dark' ? 'dark' : 'light', bg: saved.bg || 'grid', strength: saved.strength || 'balanced', custom: saved.custom || null, own: saved.own || null, fit: FIT_SIZE[saved.fit] ? saved.fit : 'fill' }); } catch { /* private mode */ }
 const okPhoto = (u) => /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(String(u || ''));
 const cssUrl = (u) => `url(${String(u).replace(/["'()\\\s]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'))})`;
 const okBg = (b) => !!b && (okPhoto(b.url) || (b.web && /^https:\/\/\S+$/i.test(String(b.url || ''))));
@@ -700,9 +712,12 @@ const thumbUrl = (b) => b.thumb || b.url.replace('/1920px-', '/500px-');
 const commonsThumb = (orig) => { const m = String(orig).match(/^(https:\/\/upload\.wikimedia\.org\/wikipedia\/commons)\/([0-9a-f]\/[0-9a-f]{2})\/([^/?#]+)$/); return m ? `${m[1]}/thumb/${m[2]}/${m[3]}/500px-${m[3]}` : orig; };
 function applyLook() {
   const root = document.documentElement;
-  root.dataset.theme = 'dark';
+  root.dataset.theme = LOOK.theme;
   root.dataset.strength = LOOK.strength;
-  const b = LOOK.bg === 'none' ? null : findBg(LOOK.bg);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', LOOK.theme === 'light' ? '#f6f7fb' : '#000000');
+  themeKey = ''; if (S.meta) applyTheme();
+  // the black grid belongs to dark mode; light mode's default is a plain, bright page
+  const b = LOOK.bg === 'none' || (LOOK.bg === 'grid' && LOOK.theme === 'light') ? null : findBg(LOOK.bg);
   let layer = document.getElementById('bgLayer');
   if (!layer) {
     layer = document.createElement('div'); layer.id = 'bgLayer'; layer.className = 'bg-layer'; layer.setAttribute('aria-hidden', 'true');
@@ -730,7 +745,7 @@ function applyLook() {
   img.onerror = () => { if (layer.dataset.bg !== key) return; LOOK.bg = 'grid'; saveLook(); refreshLook(); toast(b.web || b.own ? 'That picture’s website won’t share it, so the grid is back. Save the picture and tap Upload a picture instead.' : 'That background couldn’t load, so the grid is back.'); };
   img.src = b.url;
 }
-function saveLook() { try { localStorage.setItem(LOOK_KEY, JSON.stringify({ bg: LOOK.bg, strength: LOOK.strength, custom: LOOK.custom, own: LOOK.own, fit: LOOK.fit })); } catch { /* private mode */ } applyLook(); }
+function saveLook() { try { localStorage.setItem(LOOK_KEY, JSON.stringify({ theme: LOOK.theme, bg: LOOK.bg, strength: LOOK.strength, custom: LOOK.custom, own: LOOK.own, fit: LOOK.fit })); } catch { /* private mode */ } applyLook(); }
 
 // Search Wikimedia Commons for big, free landscape photos (no AI, no key; runs in the browser).
 const htmlText = (h) => new DOMParser().parseFromString(String(h || ''), 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
@@ -790,11 +805,13 @@ function lookSection() {
   const custom = okBg(LOOK.custom) ? LOOK.custom : null;
   const R = UI.bgSearch || {};
   const own = ownBg();
+  const light = LOOK.theme === 'light';
   return `<div class="look" id="lookBox">
+    <div class="row between"><h3 style="margin:0">Appearance</h3>${seg('look-theme', LOOK.theme, [['light', '☀️ Light'], ['dark', '🌙 Dark']])}</div>
     <h3 style="margin:0">Background</h3>
     <div class="bg-grid">
-      ${bgButton(BGS[0])}
-      <button type="button" class="bg-opt plain ${LOOK.bg === 'none' ? 'on' : ''}" data-act="look-bg" data-v="none"><span>Plain</span></button>
+      ${light ? `<button type="button" class="bg-opt plain ${['grid', 'none'].includes(LOOK.bg) ? 'on' : ''}" data-act="look-bg" data-v="grid"><span>Plain · default</span></button>`
+        : `${bgButton(BGS[0])}<button type="button" class="bg-opt plain ${LOOK.bg === 'none' ? 'on' : ''}" data-act="look-bg" data-v="none"><span>Plain</span></button>`}
       ${own?.thumb ? bgButton(own, 'look-bg', 'data-v="own"') : ''}
       ${custom ? bgButton(custom, 'look-bg', `data-v="${esc(custom.id)}"`) : ''}
       ${BGS.slice(1).map((b) => bgButton(b, 'look-bg', `data-v="${b.id}"`)).join('')}
@@ -821,6 +838,7 @@ function refreshLook() {
   const el = document.getElementById('lookBox'); if (el) el.outerHTML = lookSection();
 }
 ACT['look-bg'] = (el) => { LOOK.bg = el.dataset.v; saveLook(); refreshLook(); };
+ACT['look-theme'] = (el) => { LOOK.theme = el.dataset.v === 'dark' ? 'dark' : 'light'; saveLook(); refreshLook(); };
 ACT['look-fit'] = (el) => { LOOK.fit = el.dataset.v; saveLook(); refreshLook(); };
 ACT['bg-link'] = () => {
   const inp = document.getElementById('bgLink'); const u = (inp?.value || '').trim();
@@ -884,31 +902,18 @@ function fundMeterHTML(d) {
     <div class="meter ${left < 20 ? 'low' : ''}"><i style="width:${left}%"></i></div></div>`;
 }
 function fillFund(force) {
-  if (!document.querySelector('[data-fund], [data-donate-link]')) return;
+  if (!document.querySelector('[data-fund], [data-donate-link], [data-fund-text]')) return;
   fundFetch(force).then((d) => {
     document.querySelectorAll('[data-fund]').forEach((el) => { el.innerHTML = fundMeterHTML(d); });
+    document.querySelectorAll('[data-fund-text]').forEach((el) => { el.textContent = d?.enabled && d.total > 0 ? ` · ${money(d.left)} of ${money(d.total)} AI fund left` : ''; });
     document.querySelectorAll('[data-donate-link]').forEach((el) => { if (d?.donate) { el.href = d.donate; el.hidden = false; } });
   }).catch(() => {});
 }
+ACT['donate-info'] = () => { modal(`${donateCard()}<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-act="close-modal">Close</button></div>`); fillFund(); };
 ACT['copy-donate'] = async () => {
   try { await navigator.clipboard.writeText(DONATE_TO); toast('Email copied. Paste it in Zelle 💜'); }
   catch { toast(DONATE_TO); }
 };
-// Live clock with seconds on the home page (only ticks while home is showing)
-const clockParts = (d = new Date()) => ({
-  time: d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' }),
-  date: d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }),
-  iso: d.toISOString(),
-});
-function clockHTML() { const c = clockParts(); return `<time class="home-clock" id="homeClock" datetime="${c.iso}"><b>${c.time}</b><span>${c.date}</span></time>`; }
-function startClock() {
-  clearTimeout(UI.clockT); clearInterval(UI.clockI);
-  const tick = () => {
-    const el = document.getElementById('homeClock'); if (!el) { clearInterval(UI.clockI); return; }
-    const c = clockParts(); el.querySelector('b').textContent = c.time; el.querySelector('span').textContent = c.date; el.setAttribute('datetime', c.iso);
-  };
-  UI.clockT = setTimeout(() => { tick(); UI.clockI = setInterval(tick, 1000); }, 1000 - (Date.now() % 1000)); // line up with the real second
-}
 // ── Today's plan: the next three things worth doing, in the order that helps memory most ──
 function planSteps(nbs, single = false) {
   const steps = [];
@@ -923,37 +928,22 @@ function planSteps(nbs, single = false) {
   if (ci) steps.push({ icon: 'exam', label: `Section check-in: ${ci.nb.digest.cards[ci.i].title}`, sub: `${single ? '' : ci.nb.title + ' · '}6 quick questions, ${CHECKIN_DAYS[ci.n]}+ days after learning it`, href: `#/nb/${ci.nb.id}/checkin/${ci.i}` });
   let teach = null;
   for (const nb of withKit) { for (const [i, L] of Object.entries(nb.lessons || {})) if (L?.done && !L.teach && nb.digest.cards[i] && L.title === nb.digest.cards[i].title) { teach = { nb, i: +i }; break; } if (teach) break; }
-  if (teach) steps.push({ icon: 'teach', label: `Teach back: ${teach.nb.digest.cards[teach.i].title}`, sub: 'Explain it to a 12-year-old in 3 sentences', href: `#/nb/${teach.nb.id}/lessons/${teach.i}` });
+  if (teach) steps.push({ icon: 'teach', label: `Explain it back: ${teach.nb.digest.cards[teach.i].title}`, sub: 'Explain it to a 12-year-old in 3 sentences', href: `#/nb/${teach.nb.id}/lessons/${teach.i}` });
   else {
     const examNb = withKit.find((n) => (n.lessons && Object.values(n.lessons).some((L) => L?.done)) && !(n.exams || []).some((x) => Date.now() - (x.at || x.date || 0) < 3 * 86400e3));
     steps.push(examNb ? { icon: 'exam', label: `Practice exam: ${examNb.title}`, sub: 'Mixed questions across the whole lecture', href: `#/nb/${examNb.id}/exam` }
-      : { icon: 'teach', label: 'Teach back', sub: withKit.length ? 'Unlocks after you finish a section' : 'Unlocks after learning', done: true, muted: true });
+      : { icon: 'teach', label: 'Explain it back', sub: withKit.length ? 'Unlocks after you finish a section' : 'Unlocks after learning', done: true, muted: true });
   }
   return steps;
-}
-function planCardHTML(nbs) {
-  const steps = planSteps(nbs); const first = steps.findIndex((s) => !s.done);
-  return `<section class="section"><div class="card plan-card">
-    <div class="row between"><h2 style="margin:0">${hIcon('plan')}Today’s plan</h2>${first >= 0 ? `<button class="btn primary" data-act="plan-go" data-n="${first}">Start: ${esc(steps[first].label.split(':')[0])} →</button>` : '<span class="tag good">All done for today ✓</span>'}</div>
-    <ol class="plan">${steps.map((s, n) => `<li class="${s.done ? 'done' : ''} ${s.muted ? 'muted' : ''}"><span class="plan-n">${s.muted ? icon('lock') : s.done ? '✓' : n + 1}</span><span class="plan-ico">${icon(s.icon)}</span>
-      <div class="plan-txt"><b>${esc(s.label)}</b><span class="small muted">${esc(s.sub)}</span></div>
-      ${s.done ? '' : `<button class="btn sm" data-act="plan-go" data-n="${n}">Go</button>`}</li>`).join('')}</ol>
-    <div class="small muted">Learn something new, then review what’s due (spaced recall), then explain it back.</div></div></section>`;
 }
 ACT['plan-go'] = (el) => {
   const nbs = route().view === 'nb' ? [curNb()] : [...S.notebooks].sort((a, b) => b.updated - a.updated);
   const s = planSteps(nbs, route().view === 'nb')[+el.dataset.n]; if (!s) return;
   if (s.act) return ACT[s.act]?.(el); if (s.href) go(s.href);
 };
-function nbPlanStrip(nb) {
-  if (!nb.digest) return '';
-  const steps = planSteps([nb], true).map((s, n) => ({ ...s, n })).filter((s) => !s.done);
-  if (!steps.length) return '<div class="plan-strip"><span class="small muted">Today:</span> <span class="small">All done for this lecture ✓</span></div>';
-  return `<div class="plan-strip"><span class="small muted">Today:</span>${steps.map((s, k) => `${k ? '<span class="plan-arrow">→</span>' : ''}<button class="plan-chip ${k ? '' : 'first'}" data-act="plan-go" data-n="${s.n}">${icon(s.icon)}${esc(s.label.length > 34 ? s.label.slice(0, 32) + '…' : s.label)}</button>`).join('')}</div>`;
-}
 
 function renderHome() {
-  startClock(); setTimeout(homeLbCard, 0);
+  setTimeout(homeLbCard, 0);
   const nbs = [...S.notebooks].sort((a, b) => b.updated - a.updated);
   const due = nbs.reduce((a, n) => a + dueCards(n).length, 0);
   const avgM = nbs.filter((n) => n.digest).map(nbMastery);
@@ -965,57 +955,71 @@ function renderHome() {
   const pastDays = week.filter((d) => !d.future); const studied = pastDays.filter((d) => S.meta.days[d.k]).length;
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const today = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const weakRow = (w) => `<div class="b"><div><b>${esc(w.c.name)}</b>${oneNb ? '' : `<div class="small muted">${esc(w.nb.title)}</div>`}</div>
+      <div class="meter ${lvl(w.m)}"><i style="width:${pct(w.m)}%"></i></div><span class="small">${pct(w.m)}%</span>
+      <a class="btn sm" href="#/nb/${w.nb.id}/recall/${w.c.id}">Drill</a></div>`;
 
-  $('#view').innerHTML = `
-  <section class="hero">
-    <div class="card overview">
-      ${clockHTML()}
+  if (!nbs.length) {
+    $('#view').innerHTML = `
+  <section class="welcome">
+    <div class="card welcome-main">
+      <span class="small muted">${today}</span>
       <h1>${greet}${prof().name ? `, ${esc(prof().name)}` : ''} 👋</h1>
-      ${prof().name ? '' : '<a class="small hero-name-link" href="#/profile">Add your name and see your rank →</a>'}
-      ${nbs.length ? ''
-        : '<p class="muted">Add a lecture, see it as pictures and maps, then pull it back out of your head. Retrieval is what makes it stick.</p>'}
-      <p class="small muted" style="margin:-4px 0 12px;${nbs.length ? 'display:none' : ''}">🔒 Free, no account. Your notebooks stay private in this browser on this device. Back them up anytime in ⚙︎ Settings.</p>
-      <div class="row">
-        <button class="btn ${nbs.length ? '' : 'primary lg'}" data-act="new-nb">＋ New notebook</button>
-        ${nbs.some((n) => n.sample) ? '' : '<button class="btn ghost" data-act="sample">Try a sample lecture</button>'}
-      </div>
+      <p class="lead">Add a lecture. Etch turns it into short lessons, flashcards and practice tests, then helps you pull it back out of your head so it sticks.</p>
+      <div class="row"><button class="btn primary lg" data-act="new-nb">＋ New notebook</button><button class="btn lg" data-act="sample">Try a sample lecture</button></div>
+      <p class="small muted" style="margin:14px 0 0">🔒 Free, no account. Your notebooks stay private in this browser.</p>
     </div>
-    ${nbs.length ? '' : `<div class="card how">
+    <div class="card how">
       <h2>How it works</h2>
       <ol class="how-steps">
         <li><b>Add a lecture</b><span>Slides, a PDF, your notes, photos of the board or a YouTube link.</span></li>
-        <li><b>Build your study kit</b><span>About 30 seconds: visual cards, a concept map, flashcards and a pretest.</span></li>
-        <li><b>Study by recalling</b><span>Answer from memory, teach it back, take practice exams. Earn XP and rank up.</span></li>
-      </ol></div>`}
-    <div class="card" style="${nbs.length ? '' : 'display:none'}">
-      <div class="stat-grid">
-        <div class="stat"><b>${icon('flame', 'flame')}${streak()}</b><span>day streak</span></div>
-        <a class="stat rank-stat" href="#/profile"><b>${emblem(tierAt(S.meta.xp), 22)} ${esc(rankInfo().label)}</b><span>rank · ${S.meta.xp.toLocaleString()} XP</span></a>
-        <div class="stat"><b>${due}</b><span>cards due</span></div>
-        <div class="stat"><b>${avgM.length ? pct(avgM.reduce((a, b) => a + b, 0) / avgM.length) + '%' : '—'}</b><span>avg mastery</span></div>
-      </div>
-      <div class="week-cap small muted"><span>This week</span><span>${studied} of ${pastDays.length} day${pastDays.length === 1 ? '' : 's'} studied</span></div>
-      <div class="week" aria-label="This week: ${studied} of ${pastDays.length} days studied">${week.map((d) => `<div class="d ${S.meta.days[d.k] ? 'on' : ''} ${d.k === dayKey() ? 'today' : ''} ${d.future ? 'future' : ''}" title="${d.full}${d.future ? '' : `: ${S.meta.days[d.k] || 0} XP`}"><i></i>${d.l}</div>`).join('')}</div>
+        <li><b>Build your study kit</b><span>About 30 seconds: lessons, flashcards, a concept map and a pretest.</span></li>
+        <li><b>Press Continue</b><span>Etch always shows the next best step. Earn XP and rank up as you go.</span></li>
+      </ol></div>
+  </section>`;
+    return;
+  }
+
+  const steps = planSteps(nbs); const first = steps.findIndex((x) => !x.done); const rest = steps.filter((x, n) => n !== first && !x.done && !x.muted);
+  const tip = backupNudgeHTML(nbs) || cramNewsHTML(nbs);
+  $('#view').innerHTML = `
+  <section class="home-head">
+    <div class="home-hello">
+      <span class="small muted">${today}</span>
+      <h1>${greet}${prof().name ? `, ${esc(prof().name)}` : ''} 👋</h1>
+      ${prof().name ? '' : '<a class="small" href="#/profile">Add your name and see your rank →</a>'}
+    </div>
+    <div class="statline">
+      <div class="st"><b>${icon('flame', 'flame')}${streak()}</b><span>day streak</span></div>
+      <a class="st" href="#/profile" title="${S.meta.xp.toLocaleString()} XP · your rank and profile"><b>${emblem(tierAt(S.meta.xp), 20)}${esc(rankInfo().label)}</b><span>${S.meta.xp.toLocaleString()} XP</span></a>
+      <div class="st"><b>${due}</b><span>cards due</span></div>
+      <div class="st"><b>${avgM.length ? pct(avgM.reduce((a, b) => a + b, 0) / avgM.length) + '%' : '—'}</b><span>mastery</span></div>
+      <div class="st st-week" title="This week: ${studied} of ${pastDays.length} days studied"><span class="wk">${week.map((d) => `<i class="${S.meta.days[d.k] ? 'on' : ''} ${d.k === dayKey() ? 'today' : ''} ${d.future ? 'future' : ''}" title="${d.full}${d.future ? '' : `: ${S.meta.days[d.k] || 0} XP`}"></i>`).join('')}</span><span>${studied}/${pastDays.length} days this week</span></div>
     </div>
   </section>
-  ${backupNudgeHTML(nbs)}
-  ${cramNewsHTML(nbs)}
-  ${nbs.length ? planCardHTML(nbs) : ''}
 
+  ${first >= 0 ? `<section class="card next-card home-next">
+    <div class="next-txt"><span class="next-k">Up next</span><b>${esc(steps[first].label)}</b><span class="small muted">${esc(steps[first].sub)}</span></div>
+    <button class="btn primary lg next-go" data-act="plan-go" data-n="${first}">Continue studying →</button>
+    ${rest.length ? `<details class="plan-more"><summary>${rest.length} more for today</summary><ol class="plan">${rest.map((x) => { const n = steps.indexOf(x); return `<li><span class="plan-ico">${icon(x.icon)}</span>
+      <div class="plan-txt"><b>${esc(x.label)}</b><span class="small muted">${esc(x.sub)}</span></div><button class="btn sm" data-act="plan-go" data-n="${n}">Go</button></li>`; }).join('')}</ol></details>` : ''}
+  </section>` : '<section class="card next-card home-next done"><div class="next-txt"><span class="next-k">Today</span><b>All done for today ✓</b><span class="small muted">Nice work. Come back tomorrow for your next reviews.</span></div></section>'}
+
+  ${tip}
 
   <section class="section">
-    <div class="row between"><h2>Your notebooks</h2></div>
-    ${nbs.length ? `<div class="grid">${nbs.map(nbCard).join('')}</div>` : `
-      <div class="card empty"><div class="big">📚</div><h3>No notebooks yet</h3>
-      <p class="muted" style="margin:0">One notebook per lecture or topic. Tap <b>＋ New notebook</b> above to start, or try the sample first.</p></div>`}
+    <div class="row between sec-head"><h2>My notebooks</h2><div class="row" style="gap:6px">${nbs.some((n) => n.sample) ? '' : '<button class="btn sm ghost" data-act="sample">Try the sample</button>'}<button class="btn sm primary" data-act="new-nb">＋ New notebook</button></div></div>
+    <div class="grid">${nbs.map(nbCard).join('')}</div>
   </section>
-  ${weak.length ? `<section class="section"><h2>${hIcon('target')}Weak spots</h2><p class="muted small">Concepts you’ve missed most. Drilling these is the fastest way to raise your score.</p>
-    <div class="card flat bars">${weak.map((w) => `<div class="b"><div><b>${esc(w.c.name)}</b>${oneNb ? '' : `<div class="small muted">${esc(w.nb.title)}</div>`}</div>
-      <div class="meter ${lvl(w.m)}"><i style="width:${pct(w.m)}%"></i></div><span class="small">${pct(w.m)}%</span>
-      <a class="btn sm" href="#/nb/${w.nb.id}/recall/${w.c.id}">Drill</a></div>`).join('')}</div></section>` : ''}
-  <section class="section" id="pomoHome">${UI.pmOpen ? pomoHomeHTML() : pomoBarHTML()}</section>
-  ${S.status.public ? '<section class="section" id="homeLb"></section>' : ''}
-  ${nbs.some((n) => n.digest) ? donateCard() : ''}
+
+  <section class="section home-trio">
+    ${weak.length ? `<div class="card trio-card"><div class="row between"><h3>${icon('target')}Weak spots</h3><span class="small muted">lowest first</span></div>
+      <div class="bars">${weak.slice(0, 3).map(weakRow).join('')}</div>
+      ${weak.length > 3 ? `<details class="see-all"><summary>See all ${weak.length}</summary><div class="bars">${weak.slice(3).map(weakRow).join('')}</div></details>` : ''}</div>` : ''}
+    <div id="pomoHome" class="${UI.pmOpen ? 'wide' : ''}">${UI.pmOpen ? pomoHomeHTML() : pomoBarHTML()}</div>
+    ${S.status.public ? '<div id="homeLb"></div>' : ''}
+  </section>
 `;
 }
 // Notebooks live only in this browser: nudge for a backup when there's real work and none in the last week.
@@ -1043,7 +1047,7 @@ function cramNewsHTML(nbs) {
 ACT['cram-news-off'] = async () => { S.meta.seenCram = Date.now(); await saveMeta(); render(); };
 ACT['backup-later'] = async () => { S.meta.backupNudgeOff = Date.now(); await saveMeta(); render(); };
 function nbCard(nb) {
-  const due = dueCards(nb).length; const step = nextStep(nb);
+  const due = dueCards(nb).length; const step = upNext(nb);
   return `<div class="card nb-card" data-act="open-nb" data-id="${esc(nb.id)}" role="link" tabindex="0" aria-label="Open ${esc(nb.title)}">
     <div class="row between"><span class="tag accent">${esc(nb.course || 'Lecture')}</span><span class="row" style="gap:6px">${due ? `<span class="tag warn">${due} due</span>` : ''}<button class="nb-del" data-act="del-nb" data-id="${nb.id}" title="Delete this notebook" aria-label="Delete ${esc(nb.title)}">${icon('trash')}</button></span></div>
     <h3>${esc(nb.title)}</h3>
@@ -1052,6 +1056,7 @@ function nbCard(nb) {
     <div class="small" style="color:var(--accent);font-weight:600">Next: ${esc(step.label)} →</div>
   </div>`;
 }
+ACT['nb-rename'] = () => { const i = $('#nbTitleEdit'); $('.nb-menu')?.removeAttribute('open'); if (i) { i.focus(); i.select(); } };
 ACT['open-nb'] = (el) => go(`#/nb/${el.dataset.id}`);
 ACT['new-nb'] = () => {
   modal(`<h2>New notebook</h2><p class="muted small">One notebook per lecture or topic works best.</p>
@@ -1126,46 +1131,75 @@ function confetti() {
 
 // ═════════════════════════ NOTEBOOK SHELL ═════════════════════════
 const TABS = [
-  ['sources', '📄 Sources'], ['pretest', '🤔 Pretest'], ['lessons', '🎓 Learn'], ['learn', '🖼️ Revise'], ['videos', '🎬 Videos'], ['recall', '🧠 Recall'], ['cram', '⚡ Cram'],
-  ['teach', '🗣️ Teach back'], ['tutor', '💬 Tutor'], ['exam', '📝 Exam'], ['progress', '📈 Progress'],
+  ['sources', '📄 Files'], ['pretest', '🤔 Pretest'], ['lessons', '🎓 Lesson'], ['learn', '🖼️ Summary'], ['videos', '🎬 Videos'], ['recall', '🧠 Flashcards'], ['cram', '⚡ Cram'],
+  ['teach', '🗣️ Explain it'], ['tutor', '💬 Tutor'], ['exam', '📝 Exam'], ['progress', '📈 Progress'],
 ];
 function pathSteps(nb) {
   return [
     { tab: 'sources', label: 'Add material', done: nb.sources.length > 0 },
-    { tab: 'sources', label: 'Build kit', done: !!nb.digest },
+    { tab: 'sources', label: 'Build study kit', done: !!nb.digest },
     { tab: 'pretest', label: 'Pretest', done: nb.pretest.done },
     { tab: 'lessons', label: 'Learn step by step', done: nb.progress.learn || lessonsDone(nb) },
-    { tab: 'recall', label: 'Recall', done: nb.progress.reviews > 0 && dueCards(nb).length === 0 },
-    { tab: 'teach', label: 'Teach back', done: Object.keys(nb.feynman).length > 0 },
+    { tab: 'recall', label: 'Flashcards', done: nb.progress.reviews > 0 && dueCards(nb).length === 0 },
+    { tab: 'teach', label: 'Explain it back', done: Object.keys(nb.feynman).length > 0 },
     { tab: 'exam', label: 'Practice exam', done: nb.exams.length > 0 },
   ];
 }
 function nextStep(nb) { return pathSteps(nb).find((s) => !s.done) || { tab: dueCards(nb).length ? 'recall' : 'exam', label: dueCards(nb).length ? 'Review due cards' : 'Another practice exam' }; }
+const STEP_SUB = { 'Add material': 'Drop in your slides, a PDF, notes or photos.', 'Build study kit': 'Turns your material into lessons, cards and a map (about 30 s).',
+  Pretest: 'A quick guess-first quiz. Wrong answers are fine: they prime your memory.', 'Learn step by step': 'Short guided lessons with a check after each step.',
+  Flashcards: 'Answer from memory. This is what makes it stick.', 'Explain it back': 'Explain it in your own words, like teaching a friend.', 'Practice exam': 'Mixed questions across the whole lecture.' };
 
-// Tabs grouped into the order you study in: learn it → practice it → everything else
+// Four plain tabs. Route keys stay the same so old links keep working; Learn and Practice hold a row of modes.
 const STAGES = [
-  { k: 'learn', label: 'Learn', ico: 'lessons', tabs: ['pretest', 'lessons', 'learn', 'videos'], home: 'lessons' },
-  { k: 'practice', label: 'Practice', ico: 'recall', tabs: ['recall', 'cram', 'teach', 'exam'], home: 'recall' },
-  { k: 'more', label: 'More', ico: 'more', tabs: ['sources', 'tutor', 'progress'], home: 'sources' },
+  { k: 'learn', label: 'Learn', ico: 'lessons', tabs: ['lessons', 'learn', 'videos', 'pretest'], home: 'lessons' },
+  { k: 'practice', label: 'Practice', ico: 'recall', tabs: ['recall', 'cram', 'exam', 'teach', 'progress'], home: 'recall' },
+  { k: 'tutor', label: 'Tutor', ico: 'tutor', tabs: ['tutor'], home: 'tutor' },
+  { k: 'files', label: 'Files', ico: 'sources', tabs: ['sources'], home: 'sources' },
 ];
-const stageOf = (tab) => (tab === 'deep' ? STAGES[0] : tab === 'checkin' || tab === 'cram' ? STAGES[1] : STAGES.find((s) => s.tabs.includes(tab)) || STAGES[2]);
+const stageOf = (tab) => (tab === 'deep' ? STAGES[0] : tab === 'checkin' ? STAGES[1] : STAGES.find((s) => s.tabs.includes(tab)) || STAGES[3]);
 const KIT_TABS = ['cram', 'pretest', 'lessons', 'deep', 'learn', 'videos', 'recall', 'teach', 'exam', 'progress', 'checkin'];
+// "Up next": one button that always knows the right next thing for this lecture.
+function upNext(nb) {
+  const p = nb.digest ? planSteps([nb], true).find((x) => !x.done && x.href) : null; const nx = nextStep(nb);
+  return p ? { label: p.label, sub: p.sub, href: p.href } : { label: nx.label, sub: STEP_SUB[nx.label] || '', href: `#/nb/${nb.id}/${nx.tab}` };
+}
+function continueHTML(nb, tab) {
+  const steps = pathSteps(nb); const doneN = steps.filter((x) => x.done).length;
+  const t = upNext(nb);
+  const tTab = t.href.split('/')[3];
+  const cur = steps.indexOf(steps.find((x) => !x.done));
+  const dots = `<span class="pdots" aria-hidden="true">${steps.map((x, i) => `<i class="${x.done ? 'done' : i === cur ? 'cur' : ''}" title="${esc(x.label)}${x.done ? ' ✓' : ''}"></i>`).join('')}</span>`;
+  const count = `<span class="small muted">${doneN === steps.length ? 'Path complete ✓' : `${doneN} of ${steps.length} steps done`}</span>`;
+  if (tTab === tab) return `<div class="next-slim">${dots}${count}<span class="small next-on">You’re on the next step</span></div>`;
+  return `<div class="card next-card">
+    <div class="next-txt"><span class="next-k">Up next</span><b>${esc(t.label)}</b>${t.sub ? `<span class="small muted">${esc(t.sub)}</span>` : ''}</div>
+    <a class="btn primary lg next-go" href="${esc(t.href)}">Continue studying →</a>
+    <div class="next-path">${dots}${count}</div></div>`;
+}
 function renderNotebook(nb, tab, arg) {
   if (tab === 'learn' && nb.digest && !nb.progress.learn) { nb.progress.learn = true; save(nb); }
-  const steps = pathSteps(nb); const next = nextStep(nb); const due = dueCards(nb).length;
+  const next = { tab: upNext(nb).href.split('/')[3] }; const due = dueCards(nb).length; const sg = stageOf(tab);
+  const modeHref = (k) => (k === tab && ['deep', 'checkin'].includes(tab) ? `${tab}/${encodeURIComponent(arg ?? '')}` : k);
   $('#view').innerHTML = `
-    <div class="nb-head"><div style="flex:1;min-width:240px">
-      <a href="#/" class="small">← All notebooks</a>
-      <div><input class="nb-title-input" id="nbTitleEdit" value="${esc(nb.title)}" size="${Math.max(12, nb.title.length + 2)}" aria-label="Notebook title"></div>
-      <div class="small muted">${esc(nb.course || '')}${nb.course ? ' · ' : ''}${pct(nbMastery(nb))}% mastery</div></div>
-      <button class="icon-btn quiet" data-act="del-nb" data-id="${nb.id}" title="Delete notebook" aria-label="Delete notebook">${icon('trash')}</button>
+    <div class="nb-head">
+      <div class="nb-head-main">
+        <a href="#/" class="small back-link">← Notebooks</a>
+        <input class="nb-title-input" id="nbTitleEdit" value="${esc(nb.title)}" size="${Math.max(12, nb.title.length + 2)}" aria-label="Notebook title">
+        <div class="small muted">${nb.course ? `${esc(nb.course)} · ` : ''}${pct(nbMastery(nb))}% mastered${due ? ` · ${due} due` : ''}</div>
+      </div>
+      <details class="nb-menu"><summary class="icon-btn quiet" aria-label="Notebook options" title="Notebook options">${icon('more')}</summary>
+        <div class="nb-menu-box"><button class="btn sm ghost" data-act="nb-rename">Rename</button><button class="btn sm ghost danger" data-act="del-nb" data-id="${nb.id}">${icon('trash')} Delete notebook</button></div></details>
     </div>
-    ${nbPlanStrip(nb)}
+    ${continueHTML(nb, tab)}
     <div class="tabs-sentinel" aria-hidden="true"></div>
     <div class="tabs-bar">
-      <div class="stage-row" role="tablist" aria-label="Study stage">${STAGES.map((sg, n) => { const on = stageOf(tab).k === sg.k; const target = sg.k === 'learn' && !sg.tabs.includes(next.tab) ? 'lessons' : sg.tabs.includes(next.tab) ? next.tab : sg.home;
-        return `<a href="#/nb/${nb.id}/${on ? (['deep', 'checkin'].includes(tab) ? `${tab}/${encodeURIComponent(arg ?? '')}` : tab) : target}" class="stage ${on ? 'on' : ''}" role="tab" aria-selected="${on}"><span class="stage-n">${n < 2 ? n + 1 : ''}</span>${icon(sg.ico)}${sg.label}${sg.k === 'practice' && due ? `<span class="badge">${due}</span>` : ''}${!on && sg.tabs.includes(next.tab) ? '<span class="next-dot"></span>' : ''}</a>`; }).join('<span class="stage-arrow">→</span>')}</div>
-      <nav class="tabs">${TABS.filter(([k]) => stageOf(tab).tabs.includes(k)).sort((x, y) => stageOf(tab).tabs.indexOf(x[0]) - stageOf(tab).tabs.indexOf(y[0])).map(([k, l]) => `<a href="#/nb/${nb.id}/${k}" class="${k === tab ? 'on' : ''} ${!nb.digest && KIT_TABS.includes(k) ? 'needs-kit' : ''}" ${!nb.digest && KIT_TABS.includes(k) ? 'title="Build the study kit first"' : ''}>${icon(k)}<span>${l.replace(/^\S+\s/, '')}</span>${k === 'recall' && due ? `<span class="badge">${due}</span>` : ''}${k === 'cram' && cramIsNew() ? '<span class="badge new-badge">NEW</span>' : ''}${k === next.tab && k !== tab && !(k === 'recall' && due) ? `<span class="next-dot" title="Suggested next: ${esc(next.label)}"></span>` : ''}</a>`).join('')}</nav></div>
+      <nav class="tabs nb-tabs" role="tablist" aria-label="Notebook sections">${STAGES.map((st) => { const on = sg.k === st.k; const target = on ? modeHref(tab) : st.tabs.includes(next.tab) ? next.tab : st.home;
+        return `<a href="#/nb/${nb.id}/${target}" class="${on ? 'on' : ''}" role="tab" aria-selected="${on}">${icon(st.ico)}<span>${st.label}</span>${st.k === 'practice' && due ? `<span class="badge">${due}</span>` : ''}${!on && st.tabs.includes(next.tab) ? '<span class="next-dot" title="Your next step is here"></span>' : ''}</a>`; }).join('')}</nav>
+    </div>
+    ${sg.tabs.length > 1 ? `<nav class="modes" aria-label="${sg.label} modes">${sg.tabs.map((k) => { const l = TABS.find((x) => x[0] === k)[1]; const kit = !nb.digest && KIT_TABS.includes(k);
+      const on = k === tab || (k === 'lessons' && tab === 'deep') || (k === 'recall' && tab === 'checkin');
+      return `<a href="#/nb/${nb.id}/${k}" class="mode ${on ? 'on' : ''} ${kit ? 'needs-kit' : ''} ${k === 'pretest' && nb.pretest.done ? 'quiet' : ''}" ${kit ? 'title="Build the study kit first"' : ''}>${icon(k)}<span>${l.replace(/^\S+\s/, '')}</span>${k === 'recall' && due ? `<span class="badge">${due}</span>` : ''}${k === 'cram' && cramIsNew() ? '<span class="badge new-badge">NEW</span>' : ''}</a>`; }).join('')}</nav>` : ''}
     <div id="tab"></div>`;
   const tabsEl = $('.tabs');
   if (tabsEl) {
@@ -1192,7 +1226,7 @@ function renderNotebook(nb, tab, arg) {
     const card = [...el.querySelectorAll('[data-vid]')].find((x) => x.dataset.vid === String(id));
     if (card) { card.classList.add('just-added'); setTimeout(() => card.classList.remove('just-added'), 2500); requestAnimationFrame(() => card.scrollIntoView({ block: 'start', behavior: 'smooth' })); lastRenderKey = ''; }
   }
-  if (tab === 'learn' && nb.digest) el.insertAdjacentHTML('beforeend', `<div class="card overview row between learn-next"><div><h3 style="margin:0">Done reading?</h3><div class="small muted">Now pull it back out of your head. That’s what makes it stick.</div></div><a class="btn primary" href="#/nb/${nb.id}/recall">🧠 Start recall →</a></div>`);
+  if (tab === 'learn' && nb.digest) el.insertAdjacentHTML('beforeend', `<div class="card overview row between learn-next"><div><h3 style="margin:0">Done reading?</h3><div class="small muted">Now pull it back out of your head. That’s what makes it stick.</div></div><a class="btn primary" href="#/nb/${nb.id}/recall">🧠 Try flashcards →</a></div>`);
 }
 function renderNeedKit(nb, el) {
   el.innerHTML = `<div class="card empty"><div class="big">✨</div><h3>Build your study kit first</h3>
@@ -1228,7 +1262,7 @@ function renderSources(nb, el) {
     ${nb.sources.length ? `<div class="card overview row between">
       <div><h3 style="margin:0">${nb.digest ? (stale ? 'New material added' : 'Study kit ready ✓') : 'Ready to build your study kit'}</h3>
       <div class="small muted">${nb.sources.length} source${nb.sources.length === 1 ? '' : 's'} · ${nb.sources.reduce((a, s) => a + wordCount(s.text), 0).toLocaleString()} words${nb.digest ? ` · ${nb.digest.concepts.length} concepts · ${nb.cards.length} recall cards` : ''}</div></div>
-      ${nb.digest && !stale ? `<div class="row"><button class="btn" data-act="build">↻ Rebuild</button><a class="btn primary" href="#/nb/${nb.id}/${nextStep(nb).tab}">Continue → ${esc(nextStep(nb).label)}</a></div>`
+      ${nb.digest && !stale ? `<div class="row"><button class="btn" data-act="build">↻ Rebuild</button><a class="btn primary" href="#/nb/${nb.id}/${nextStep(nb).tab}">Continue →</a></div>`
         : `<button class="btn primary lg" data-act="build">✨ ${nb.digest ? 'Rebuild' : 'Build'} study kit</button>`}
     </div>` : ''}
 
@@ -1245,12 +1279,12 @@ function renderSources(nb, el) {
       <div class="small muted">PDF · PowerPoint (.pptx) · Word (.docx) · images/photos · .txt/.md</div>
       <input type="file" id="fileIn" multiple accept=".pdf,.pptx,.docx,.txt,.md,image/*" class="file-hidden">
     </label>
-    <p class="small muted" style="margin:8px 0 0">Your material is sent to Google Gemini to build the kit. Please don’t upload anything private.</p>
-    <label class="check small"><input type="checkbox" id="aiRead" ${S.status.claude ? 'checked' : 'disabled'}> Read diagrams & scanned pages in PDFs with AI (slower, captures figures)</label>
+    <p class="small muted" style="margin:8px 0 0">Files are sent to Google Gemini to build your kit, so don’t add anything private.</p>
     ${ing.length ? `<div class="card tight">${ing.map((i) => `<div class="ingest-item">${i.status === 'work' ? '<span class="spinner"></span>' : i.status === 'ok' ? '✅' : '⚠️'}<span>${esc(i.name)}</span><span class="muted small">${esc(i.msg || '')}</span></div>`).join('')}</div>` : ''}
 
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
-      <div class="card stack" style="grid-column:1/-1;border-color:var(--accent)"><h3>📋 Study guide / what’s on the exam <span class="tag accent">optional</span></h3>
+    <details class="more-add" ${UI.moreAdd ? 'open' : ''}><summary>More ways to add: paste text, a web or YouTube link, your study guide</summary>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:12px">
+      <div class="card stack" style="grid-column:1/-1"><h3>📋 Study guide / what’s on the exam <span class="tag accent">optional</span></h3>
         <p class="small muted" style="margin:0">Paste your professor’s study guide, learning objectives, review sheet or a past quiz. The kit and practice exams will focus on exactly these and make sure every objective is covered.</p>
         <textarea id="guideText" placeholder="e.g. 1. Describe the structure of a neuron and the function of each part. 2. Compare graded vs action potentials…">${esc(nb.sources.find((x) => x.kind === 'guide')?.text || '')}</textarea>
         <div class="row"><button class="btn" data-act="save-guide">${nb.sources.some((x) => x.kind === 'guide') ? 'Update study guide' : 'Save study guide'}</button>${nb.digest && nb.sources.some((x) => x.kind === 'guide' && x.added > (nb.builtAt || 0)) ? '<span class="small" style="color:var(--warn)">Rebuild the kit to apply it</span>' : ''}</div></div>
@@ -1262,10 +1296,12 @@ function renderSources(nb, el) {
         <input type="url" id="urlIn" placeholder="https://…">
         <button class="btn" data-act="add-url">Fetch link</button>
         <p class="small muted">Articles are read as text. For a YouTube lecture, Gemini watches the video and writes timestamped study notes (about a minute).</p></div>
-    </div>
+      <label class="check small" style="grid-column:1/-1"><input type="checkbox" id="aiRead" ${S.status.claude ? 'checked' : 'disabled'}> Read diagrams & scanned pages in PDFs with AI (slower, captures figures)</label>
+    </div></details>
 
     ${totalChars > 700000 ? '<p class="small" style="color:var(--bad)">That’s a lot of material for one notebook. Splitting it into separate lectures gives better questions.</p>' : ''}
   </div>`;
+  el.querySelector('.more-add')?.addEventListener('toggle', (e) => { UI.moreAdd = e.target.open; });
   const drop = $('#drop'); const fileIn = $('#fileIn');
   fileIn.addEventListener('change', () => ingestFiles(nb, [...fileIn.files]));
   ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
@@ -1709,7 +1745,7 @@ function renderPretest(nb, el) {
   if (!nb.pretest.done) {
     el.innerHTML = `<div class="q-card stack">
       <div class="card overview"><h2>🤔 Guess before you learn</h2>
-      <p>Take a quick shot at these <b>before</b> studying. It’s not graded. Trying to answer first (even wrongly) primes your brain to notice and remember the real answer. This is called the <i>pretesting effect</i>.</p></div>
+      <p class="muted" style="margin:0">Just guess. It isn’t graded, and trying first (even wrong) helps the real answer stick.</p></div>
       ${qs.map((q, i) => `<div class="card"><div class="small muted">Question ${i + 1} of ${qs.length}</div><div class="q-text">${esc(q.question)}</div>
         <textarea data-pre="${i}" placeholder="Your best guess (a few words is fine)…"></textarea></div>`).join('')}
       <div class="row" style="justify-content:flex-end"><button class="btn" data-act="skip-pretest">Skip</button><button class="btn primary lg" data-act="submit-pretest">See answers</button></div></div>`;
@@ -1815,7 +1851,7 @@ function renderLessons(nb, el, arg) {
       <div class="row">${done === cards.length
         ? `<a class="btn primary" href="#/nb/${nb.id}/recall">🧠 All done! Start recall →</a><button class="btn" data-act="lesson-retake" data-i="0">↻ Retake from section 1</button>`
         : `<button class="btn primary lg" data-act="lesson-open" data-i="${nx}">${started ? 'Continue' : 'Start'}: ${esc(cards[nx].title)} →</button>`}</div>
-      <div class="small muted">Already know it? <a href="#/nb/${nb.id}/learn">Revise →</a></div>
+      <div class="small muted">Already know it? <a href="#/nb/${nb.id}/learn">See the summary →</a></div>
     </div>
     <div class="lesson-path">${cards.map((c, i) => {
       const inf = infos[i]; const shot = cardShots(nb, c, 1)[0];
@@ -3118,9 +3154,9 @@ function renderLearn(nb, el) {
   el.innerHTML = `
   <div class="stack">
     <div class="card overview"><h2>${esc(d.title)}</h2><p style="margin:0">${esc(d.overview)}</p></div>
-    ${noPics.length ? `<div class="card flat tight row" style="background:var(--warn-soft);border-color:transparent">🖼️ <span class="spacer small">This notebook was made before Etch kept slide pictures. Drop <b>${noPics.map((s) => esc(s.name)).join(', ')}</b> on the Sources tab again to add them. Your study kit and progress stay the same.</span><a class="btn sm" href="#/nb/${nb.id}/sources">Go to Sources</a></div>` : ''}
+    ${noPics.length ? `<div class="card flat tight row" style="background:var(--warn-soft);border-color:transparent">🖼️ <span class="spacer small">This notebook was made before Etch kept slide pictures. Drop <b>${noPics.map((s) => esc(s.name)).join(', ')}</b> on the Files tab again to add them. Your study kit and progress stay the same.</span><a class="btn sm" href="#/nb/${nb.id}/sources">Go to Sources</a></div>` : ''}
 
-    <div class="row between section"><div><h2>🃏 Visual summary cards</h2><div class="small muted">Write what you remember first, then reveal it. Tap Study to just read.</div></div>
+    <div class="row between section"><div><h2>🃏 Summary cards</h2><div class="small muted">Try to remember first, then reveal. Tap Study to just read.</div></div>
       <div class="seg"><button class="${mode === 'study' ? 'on' : ''}" data-act="card-mode" data-m="study">Study</button><button class="${mode === 'recall' ? 'on' : ''}" data-act="card-mode" data-m="recall">Cover & recall</button></div></div>
     <div class="grid">${d.cards.map((c, i) => summaryCard(nb, c, i, mode)).join('')}</div>
 
@@ -3413,15 +3449,14 @@ function recallStart(nb, el, focus) {
   const courseMates = nb.course ? S.notebooks.filter((n) => n.course === nb.course && n.digest).length : 0;
   UI.aiGrade ??= S.meta.aiGrade !== false;
   el.innerHTML = `<div class="q-card stack">
-    <div class="card overview"><h2>🧠 Active recall</h2>
-      <p>Type answers from memory. Generating the answer yourself is what builds memory, not rereading. Before checking, tap how sure you are: catching <b>confident mistakes</b> is one of the fastest ways to improve.</p>
+    <div class="card overview"><h2>🧠 Flashcards</h2>
+      <p>Answer from memory, then check. Pulling it out of your head is what makes it stick.</p>
       ${fc ? `<p><span class="tag accent">Focus: ${esc(fc.name)}</span> <a class="small" href="#/nb/${nb.id}/recall">clear</a></p>` : ''}
       <div class="row">
         ${fc ? `<button class="btn primary lg" data-act="rc-start" data-mode="focus" data-focus="${fc.id}">Drill this concept</button>`
           : due.length ? `<button class="btn primary lg" data-act="rc-start" data-mode="due">Start review (${Math.min(due.length, 20)})</button>` : '<span class="tag good">Nothing due. Nice work!</span>'}
-        <a class="btn cram-btn" href="#/nb/${nb.id}/cram">⚡ MCQ cram${cramIsNew() ? ' <span class="badge new-badge">NEW</span>' : ''}</a>
-        <button class="btn" data-act="rc-start" data-mode="cram" ${fc ? `data-focus="${fc.id}"` : ''}>Cram all flashcards</button>
-        <button class="btn" data-act="rc-start" data-mode="weak">Weakest concepts</button>
+        <button class="btn" data-act="rc-start" data-mode="cram" ${fc ? `data-focus="${fc.id}"` : ''}>All cards</button>
+        <button class="btn" data-act="rc-start" data-mode="weak">Weakest first</button>
         ${pics ? '<button class="btn" data-act="rc-start" data-mode="pictures">🖼️ Picture questions</button>' : ''}
       </div>
       <label class="check small" style="margin-top:10px"><input type="checkbox" id="aiGrade" ${UI.aiGrade && S.status.claude ? 'checked' : ''} ${S.status.claude ? '' : 'disabled'}> AI grades my typed answers (otherwise I grade myself)</label>
@@ -3635,7 +3670,7 @@ ACT.mic = (el) => {
 // ═════════════════════════ TEACH BACK (Feynman) ═════════════════════════
 function renderTeach(nb, el) {
   const prompts = nb.digest.feynman_prompts || [];
-  if (!prompts.length) { el.innerHTML = '<div class="card empty"><div class="big">🗣️</div><h3>No teach-back prompts yet</h3><p class="muted" style="margin:0">Rebuild the study kit on the Sources tab, or use the “Teach it back” step at the end of each Learn section.</p></div>'; return; }
+  if (!prompts.length) { el.innerHTML = '<div class="card empty"><div class="big">🗣️</div><h3>No teach-back prompts yet</h3><p class="muted" style="margin:0">Rebuild the study kit on the Files tab, or use the “Teach it back” step at the end of each Learn section.</p></div>'; return; }
   UI.teachSel = Math.min(UI.teachSel ?? 0, prompts.length - 1);
   const p = prompts[UI.teachSel]; const hist = nb.feynman[p.concept_id + ':' + UI.teachSel] || [];
   const last = [...hist].reverse().find((h) => h.result);
@@ -3645,8 +3680,8 @@ function renderTeach(nb, el) {
     <div class="card tight prompt-list"><h3 style="padding:4px 8px">Pick a concept</h3>${prompts.map((x, i) => `<a href="#" data-act="teach-sel" data-i="${i}" class="${i === UI.teachSel ? 'on' : ''}">
       <div class="row between"><b class="small">${esc(conceptName(nb, x.concept_id))}</b>${best(i) ? `<span class="tag ${best(i) >= 75 ? 'good' : 'warn'}">${Math.round(best(i))}</span>` : ''}</div></a>`).join('')}</div>
     <div class="stack">
-      <div class="card overview"><div class="small muted">🗣️ Feynman technique: if you can explain it simply, you understand it.</div><h2 style="margin-top:6px">${esc(p.prompt)}</h2>
-        <div class="small muted">Explain in your own words, without looking. Use an example or analogy. Say it out loud with 🎤 if you like.</div></div>
+      <div class="card overview"><div class="small muted">🗣️ Explain it simply, in your own words</div><h2 style="margin-top:6px">${esc(p.prompt)}</h2>
+        <div class="small muted">No peeking. An example helps. Tap 🎤 to say it out loud.</div></div>
       ${hist.map((h) => h.who === 'student' ? `<div class="card tight"><div class="small muted">You explained</div>${esc(h.text)}</div>` : h.result ? feynmanResult(h.result) : '').join('')}
       <div class="card stack">
         ${followUp ? `<div><span class="tag accent">Follow-up</span> <b>${esc(followUp)}</b></div>` : ''}
@@ -3763,8 +3798,7 @@ function renderVideos(nb, el) {
   const watched = nb.videos.filter((v) => v.watched).length;
   el.innerHTML = `<div class="stack">
     <div class="card overview"><h2>🎬 Videos</h2>
-      <p style="margin:0 0 4px">${S.status.public && !S.status.youtube ? 'YouTube searches matched to each concept, aimed at trusted teaching channels.' : 'Short, trusted explainers matched to this lecture.'} Each one comes with <b>questions to watch for</b>. Read them first, watch, then prove it stuck by quizzing yourself or teaching it back.</p>
-      <div class="small muted">${S.status.youtube ? 'Gemini picks what to search and real YouTube videos are found for you (about 30 seconds).' : 'Gemini picks the best YouTube search for each concept, with questions to watch for. Tap a card to see the results on YouTube.'}</div>
+      <p class="muted" style="margin:0">Short explainers matched to this lecture. Read the “watch for” questions first, then watch.</p>
       ${busy ? `<div class="row" style="margin-top:12px"><span class="spinner"></span><span>Searching YouTube${busy.label ? ' for <b>' + esc(busy.label) + '</b>' : ''} and checking each link…</span></div>`
         : `<div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px">
         <button class="btn primary" data-act="vid-find">${nb.videos.length ? '🔎 Find more videos' : '🔎 Find videos for this lecture'}</button>
@@ -3878,7 +3912,7 @@ function renderExam(nb, el) {
   if (X && X.nb === nb.id && X.phase === 'results') return examResults(nb, el);
   const weak = weakConcepts(nb, 6);
   el.innerHTML = `<div class="q-card stack">
-    <div class="card overview"><h2>📝 Practice exam</h2><p>A fresh, mixed exam: multiple choice + short answer, topics interleaved like the real thing. ${weak.length ? `About half will target your weak spots: <b>${weak.map((w) => esc(w.c.name)).join(', ')}</b>.` : ''}</p>
+    <div class="card overview"><h2>📝 Practice exam</h2><p>Mixed multiple choice and short answer, like the real test.${weak.length ? ` About half targets your weak spots: <b>${weak.map((w) => esc(w.c.name)).join(', ')}</b>.` : ''}</p>
       <div class="row" style="align-items:flex-end;gap:16px"><div class="field"><span>Questions</span><div class="seg" role="group" aria-label="Number of questions">${[5, 10, 15, 20, 25, 30].map((n) => `<button type="button" class="${(UI.exCount || 15) === n ? 'on' : ''}" data-act="ex-count" data-n="${n}" aria-pressed="${(UI.exCount || 15) === n}">${n}</button>`).join('')}</div></div>
         <label class="check" style="margin-bottom:8px"><input type="checkbox" id="exTimer" checked> Timed (~1.5 min / question)</label></div>
       <div class="row" style="margin-top:12px">${X?.loading && X.nb === nb.id ? '<button class="btn primary lg" disabled><span class="spinner"></span> Writing your exam…</button>' : `<button class="btn primary lg" data-act="exam-gen">${S.status.claude ? 'Generate exam' : 'Start exam from my cards'}</button>`}</div></div>
@@ -4463,8 +4497,8 @@ function homeLbCard() {
     const h = $('#homeLb'); if (!h) return;
     const tab = UI.lbHomeTab || 'week'; const rows = tab === 'week' ? d.weekly : d.allTime;
     const scroller = h.querySelector('.lb-scroll'); const keep = scroller && UI.lbHomeTabShown === tab ? scroller.scrollTop : null;
-    h.innerHTML = `<div class="row between"><h2>${hIcon('trophy')}Leaderboard</h2><a class="small" href="#/leaderboard">Full page →</a></div>
-      <div class="card lb-home">
+    h.innerHTML = `<div class="card lb-home trio-card">
+        <div class="row between"><h3>${icon('trophy')}Leaderboard</h3><a class="small" href="#/leaderboard">Full board →</a></div>
         <div class="row between lb-home-top"><div class="seg">${[['week', 'This week'], ['all', 'All time']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="lb-home-tab" data-v="${k}">${l}</button>`).join('')}</div>
           <span class="small muted">${rows.length} ${rows.length === 1 ? 'player' : 'players'}${tab === 'week' ? ` · resets in ${fmtUntil(d.resetsAt)}` : ''}</span></div>
         <div class="lb-list lb-scroll">${lbRows(rows, tab === 'week' ? 'No one has scored this week yet. Your next study session could put you at #1!' : 'No one has joined yet. Be the first!')}</div>
@@ -4660,7 +4694,7 @@ function pomoBarHTML() {
     ${pmMain('btn sm primary')}<button class="btn sm ghost" data-act="pomo-expand" aria-label="Show timer options"><span class="hide-sm">Options </span>▾</button></div>`;
 }
 ACT['pomo-expand'] = () => { UI.pmOpen = !UI.pmOpen; drawPomoHome(); };
-function drawPomoHome() { const h = document.getElementById('pomoHome'); if (h) h.innerHTML = UI.pmOpen ? pomoHomeHTML() : pomoBarHTML(); }
+function drawPomoHome() { const h = document.getElementById('pomoHome'); if (h) { h.classList.toggle('wide', !!UI.pmOpen); h.innerHTML = UI.pmOpen ? pomoHomeHTML() : pomoBarHTML(); } }
 
 function drawPill() {
   let el = document.getElementById('pomoPill');
