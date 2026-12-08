@@ -296,7 +296,7 @@ async function gainXP(n, label) {
   if (wasFirstToday && streak() > 1) setTimeout(() => toast(`🔥 ${streak()}-day streak!`), 600);
   if (tierAt(S.meta.xp) > before) { const now = tierAt(S.meta.xp); setTimeout(() => rankUp(now), 900); }
   renderTop();
-  if (route().view === 'home' || route().view === 'profile') render(); // keep the rank tile / profile current
+  if (['home', 'profile', 'stats'].includes(route().view)) render(); // keep the rank tile / profile current
   lbSync();
 }
 
@@ -496,11 +496,12 @@ async function refreshStatus() {
 
 // ───────────────────────── chrome: top bar, toasts, modal ─────────────────────────
 function renderTop() {
-  applyTheme(); const rk = rankInfo();
-  if (route().view === 'home' && S.notebooks.length) { $('#topStats').innerHTML = ''; return; }
-  $('#topStats').innerHTML = `
-    <span class="chip" title="Study streak">${icon('flame', 'flame')} ${streak()}</span>
-    <a class="chip rank-chip" href="#/profile" title="${S.meta.xp} XP · your rank and profile">${emblem(rk.i, 16)} ${esc(rk.label)} <span class="bar"><i style="width:${rk.next ? pct(rk.into / rk.need) : 100}%"></i></span></a>`;
+  applyTheme(); const v = route().view;
+  $('#topStats').innerHTML = `<span class="chip" title="Study streak">${icon('flame', 'flame')} ${streak()}</span>`;
+  const nav = $('#topNav'); if (!nav) return;
+  const link = (href, ico, label, on) => `<a class="icon-btn quiet${on ? ' on' : ''}" href="${href}" title="${label}" aria-label="${label}"${on ? ' aria-current="page"' : ''}>${icon(ico)}</a>`;
+  nav.innerHTML = `${link('#/progress', 'progress', 'Progress', v === 'stats')}${S.status.public ? link('#/leaderboard', 'trophy', 'Leaderboard', v === 'leaderboard') : ''}
+    <button class="icon-btn quiet" data-act="pomo-open" title="Focus timer" aria-label="Focus timer">${icon('timer')}</button>`;
 }
 function renderBanner() {
   const st = S.status;
@@ -547,6 +548,7 @@ function route() {
   if (p[0] === 'nb' && p[1]) return { view: 'nb', id: p[1], tab: p[2] || '', arg: p[3] || '' };
   if (p[0] === 'course' && p[1]) return { view: 'course', course: p[1] };
   if (p[0] === 'profile') return { view: 'profile' };
+  if (p[0] === 'progress') return { view: 'stats' };
   if (p[0] === 'leaderboard') return { view: 'leaderboard', admin: p[1] === 'admin' };
   return { view: 'home' };
 }
@@ -652,6 +654,7 @@ function renderPageInner() {
   }
   if (r.view === 'course') return go('#/'); // mixed-course review was removed; old links go home
   if (r.view === 'profile') return renderProfile();
+  if (r.view === 'stats') return renderStats();
   if (r.view === 'leaderboard') return renderLeaderboard();
   renderHome();
 }
@@ -905,6 +908,11 @@ ACT['copy-donate'] = async () => {
 // ── Today's plan: the next three things worth doing, in the order that helps memory most ──
 function planSteps(nbs, single = false) {
   const steps = [];
+  // a notebook still waiting for its kit comes first: nothing else works until it's built
+  const noKit = single ? null : nbs.find((n) => !n.digest && !n.sample);
+  if (noKit) steps.push(noKit.sources.length
+    ? { icon: 'sources', label: `Build the study kit: ${noKit.title}`, sub: 'About 30 seconds. Unlocks lessons, flashcards and the practice exam.', href: `#/nb/${noKit.id}/sources` }
+    : { icon: 'sources', label: `Add your lecture: ${noKit.title}`, sub: 'Drop in slides, a PDF, notes or photos.', href: `#/nb/${noKit.id}/sources` });
   const withKit = nbs.filter((n) => n.digest && n.digest.cards?.length);
   const learnNb = withKit.find((n) => !lessonsDone(n));
   if (learnNb) { const i = lessonNext(learnNb); steps.push({ icon: 'lessons', label: `Learn: ${learnNb.digest.cards[i].title}`, sub: single ? `Section ${i + 1} of ${learnNb.digest.cards.length}` : learnNb.title, href: `#/nb/${learnNb.id}/lessons/${i}` }); }
@@ -931,7 +939,6 @@ ACT['plan-go'] = (el) => {
 };
 
 function renderHome() {
-  setTimeout(homeLbCard, 0);
   const nbs = [...S.notebooks].sort((a, b) => b.updated - a.updated);
   const due = nbs.reduce((a, n) => a + dueCards(n).length, 0);
   const avgM = nbs.filter((n) => n.digest).map(nbMastery);
@@ -950,40 +957,27 @@ function renderHome() {
 
   if (!nbs.length) {
     $('#view').innerHTML = `
-  <section class="welcome">
-    <div class="card welcome-main">
-      <span class="small muted">${today}</span>
-      <h1>${greet}${prof().name ? `, ${esc(prof().name)}` : ''} 👋</h1>
-      <p class="lead">Add a lecture. Etch turns it into short lessons, flashcards and practice tests, then helps you pull it back out of your head so it sticks.</p>
-      <div class="row"><button class="btn primary lg" data-act="new-nb">＋ New notebook</button><button class="btn lg" data-act="sample">Try a sample lecture</button></div>
-      <p class="small muted" style="margin:14px 0 0">🔒 Free, no account. Your notebooks stay private in this browser.</p>
-    </div>
-    <div class="card how">
-      <h2>How it works</h2>
-      <ol class="how-steps">
-        <li><b>Add a lecture</b><span>Slides, a PDF, your notes, photos of the board or a YouTube link.</span></li>
-        <li><b>Build your study kit</b><span>About 30 seconds: lessons, flashcards, a concept map and a pretest.</span></li>
-        <li><b>Press Continue</b><span>Etch always shows the next best step. Earn XP and rank up as you go.</span></li>
-      </ol></div>
+  <section class="card start-here">
+    <span class="small muted">${greet}${prof().name ? `, ${esc(prof().name)}` : ''}</span>
+    <h1>Turn a lecture into a study kit</h1>
+    <ol class="start-steps">
+      <li class="cur"><b>Create a notebook</b><span>One per lecture or topic</span></li>
+      <li><b>Add your lecture</b><span>Slides, a PDF, notes or photos</span></li>
+      <li><b>Build your study kit</b><span>Lessons, flashcards and a practice test in about 30 seconds</span></li>
+    </ol>
+    <button class="btn primary lg start-go" data-act="new-nb">＋ Create your first notebook</button>
+    <p class="small muted start-alt">or <button class="linklike" data-act="sample">try a sample lecture</button> first · free, no account, your notebooks stay in this browser</p>
   </section>`;
     return;
   }
 
   const steps = planSteps(nbs); const first = steps.findIndex((x) => !x.done); const rest = steps.filter((x, n) => n !== first && !x.done && !x.muted);
-  const tip = backupNudgeHTML(nbs) || cramNewsHTML(nbs);
   $('#view').innerHTML = `
-  <section class="home-head">
+  <section class="home-head calm-head">
     <div class="home-hello">
       <span class="small muted">${today}</span>
-      <h1>${greet}${prof().name ? `, ${esc(prof().name)}` : ''} 👋</h1>
-      ${prof().name ? '' : '<a class="small" href="#/profile">Add your name and see your rank →</a>'}
-    </div>
-    <div class="statline">
-      <div class="st"><b>${icon('flame', 'flame')}${streak()}</b><span>day streak</span></div>
-      <a class="st" href="#/profile" title="${S.meta.xp.toLocaleString()} XP · your rank and profile"><b>${emblem(tierAt(S.meta.xp), 20)}${esc(rankInfo().label)}</b><span>${S.meta.xp.toLocaleString()} XP</span></a>
-      <div class="st"><b>${due}</b><span>cards due</span></div>
-      <div class="st"><b>${avgM.length ? pct(avgM.reduce((a, b) => a + b, 0) / avgM.length) + '%' : '—'}</b><span>mastery</span></div>
-      <div class="st st-week" title="This week: ${studied} of ${pastDays.length} days studied"><span class="wk">${week.map((d) => `<i class="${S.meta.days[d.k] ? 'on' : ''} ${d.k === dayKey() ? 'today' : ''} ${d.future ? 'future' : ''}" title="${d.full}${d.future ? '' : `: ${S.meta.days[d.k] || 0} XP`}"></i>`).join('')}</span><span>${studied}/${pastDays.length} days this week</span></div>
+      <h1>${greet}${prof().name ? `, ${esc(prof().name)}` : ''}</h1>
+      <span class="small muted">${due ? `${due} card${due === 1 ? '' : 's'} due today` : 'Nothing due right now'}${prof().name ? '' : ' · <a class="quiet-link" href="#/profile">Add your name</a>'}</span>
     </div>
   </section>
 
@@ -994,18 +988,48 @@ function renderHome() {
       <div class="plan-txt"><b>${esc(x.label)}</b><span class="small muted">${esc(x.sub)}</span></div><button class="btn sm" data-act="plan-go" data-n="${n}">Go</button></li>`; }).join('')}</ol></details>` : ''}
   </section>` : '<section class="card next-card home-next done"><div class="next-txt"><span class="next-k">Today</span><b>All done for today ✓</b><span class="small muted">Nice work. Come back tomorrow for your next reviews.</span></div></section>'}
 
-  ${tip}
 
   <section class="section">
-    <div class="row between sec-head"><h2>My notebooks</h2><div class="row" style="gap:6px">${nbs.some((n) => n.sample) ? '' : '<button class="btn sm ghost" data-act="sample">Try the sample</button>'}<button class="btn sm primary" data-act="new-nb">＋ New notebook</button></div></div>
+    <div class="row between sec-head"><h2>Your notebooks</h2><button class="btn sm" data-act="new-nb">＋ New notebook</button></div>
     <div class="grid">${nbs.map(nbCard).join('')}</div>
+    ${backupNudgeHTML(nbs)}
   </section>
-
+`;
+}
+// Progress page: the stats, weak spots and leaderboard preview that used to crowd the home page.
+function renderStats() {
+  setTimeout(homeLbCard, 0);
+  const nbs = [...S.notebooks].sort((a, b) => b.updated - a.updated);
+  const due = nbs.reduce((a, n) => a + dueCards(n).length, 0);
+  const avgM = nbs.filter((n) => n.digest).map(nbMastery);
+  const weak = nbs.flatMap((nb) => weakConcepts(nb, 6).map((w) => ({ ...w, nb }))).sort((a, b) => a.m - b.m).slice(0, 6);
+  // this calendar week, Sunday → Saturday (days still ahead are shown faded)
+  const sun = new Date(); sun.setHours(12, 0, 0, 0); sun.setDate(sun.getDate() - sun.getDay());
+  const week = [...Array(7)].map((_, i) => { const d = new Date(sun); d.setDate(sun.getDate() + i); return { k: dayKey(d), l: d.toLocaleDateString('en-US', { weekday: 'narrow' }), full: d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }), future: dayKey(d) > dayKey() }; });
+  const oneNb = new Set(weak.map((w) => w.nb.id)).size === 1;
+  const pastDays = week.filter((d) => !d.future); const studied = pastDays.filter((d) => S.meta.days[d.k]).length;
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const today = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const weakRow = (w) => `<div class="b"><div><b>${esc(w.c.name)}</b>${oneNb ? '' : `<div class="small muted">${esc(w.nb.title)}</div>`}</div>
+      <div class="meter ${lvl(w.m)}"><i style="width:${pct(w.m)}%"></i></div><span class="small">${pct(w.m)}%</span>
+      <a class="btn sm" href="#/nb/${w.nb.id}/recall/${w.c.id}">Drill</a></div>`;
+  $('#view').innerHTML = `
+  <section class="home-head calm-head">
+    <div class="home-hello"><h1>Progress</h1><span class="small muted">This week: ${studied} of ${pastDays.length} day${pastDays.length === 1 ? '' : 's'} studied</span></div>
+    <div class="statline">
+      <div class="st"><b>${icon('flame', 'flame')}${streak()}</b><span>day streak</span></div>
+      <a class="st" href="#/profile" title="${S.meta.xp.toLocaleString()} XP · your rank and profile"><b>${emblem(tierAt(S.meta.xp), 20)}${esc(rankInfo().label)}</b><span>${S.meta.xp.toLocaleString()} XP</span></a>
+      <div class="st"><b>${due}</b><span>cards due</span></div>
+      <div class="st"><b>${avgM.length ? pct(avgM.reduce((a, b) => a + b, 0) / avgM.length) + '%' : '—'}</b><span>mastery</span></div>
+      <div class="st st-week" title="This week: ${studied} of ${pastDays.length} days studied"><span class="wk">${week.map((d) => `<i class="${S.meta.days[d.k] ? 'on' : ''} ${d.k === dayKey() ? 'today' : ''} ${d.future ? 'future' : ''}" title="${d.full}${d.future ? '' : `: ${S.meta.days[d.k] || 0} XP`}"></i>`).join('')}</span><span>${studied}/${pastDays.length} days this week</span></div>
+    </div>
+  </section>
   <section class="section home-trio">
     ${weak.length ? `<div class="card trio-card"><div class="row between"><h3>${icon('target')}Weak spots</h3><span class="small muted">lowest first</span></div>
-      <div class="bars">${weak.slice(0, 3).map(weakRow).join('')}</div>
-      ${weak.length > 3 ? `<details class="see-all"><summary>See all ${weak.length}</summary><div class="bars">${weak.slice(3).map(weakRow).join('')}</div></details>` : ''}</div>` : ''}
-    <div id="pomoHome" class="${UI.pmOpen ? 'wide' : ''}">${UI.pmOpen ? pomoHomeHTML() : pomoBarHTML()}</div>
+      <div class="bars">${weak.map(weakRow).join('')}</div>
+      </div>` : ''}
+    ${weak.length ? '' : '<div class="card trio-card"><h3>Weak spots</h3><p class="small muted" style="margin:6px 0 0">Study a notebook and your weakest topics show up here.</p></div>'}
     ${S.status.public ? '<div id="homeLb"></div>' : ''}
   </section>
 `;
@@ -1016,32 +1040,17 @@ function backupNudgeHTML(nbs) {
   if (!nbs.some((n) => n.digest && !n.sample)) return '';
   const now = Date.now(); const last = S.meta.lastBackup || 0;
   if (now - last < 7 * DAY || now - (S.meta.backupNudgeOff || 0) < 7 * DAY) return '';
-  const home = IOS && !navigator.standalone && window.EncodeWeb?.persisted?.() === false
-    ? ' On iPhone/iPad, adding Etch to your Home Screen (Share → Add to Home Screen) keeps it safer. The Home Screen app has its own storage, so export first, then import the backup there.' : '';
-  return `<div class="card backup-nudge row"><span aria-hidden="true">💾</span><span class="spacer small">Your notebooks live only in this browser. Clearing Safari data or not visiting for a while can erase them.${home}${last ? ` <span class="muted">Last backup: ${new Date(last).toLocaleDateString()}.</span>` : ''}</span>
-    <button class="btn sm primary" data-act="export">⬇️ Export a backup</button><button class="btn sm ghost" data-act="backup-later" aria-label="Dismiss backup reminder">✕</button></div>`;
+  const ios = IOS && !navigator.standalone && window.EncodeWeb?.persisted?.() === false ? ' On iPhone, adding Etch to your Home Screen keeps it safer.' : '';
+  return `<p class="backup-line small muted">Your notebooks live only in this browser.${ios} <button class="linklike" data-act="export">Export a backup</button> · <button class="linklike" data-act="backup-later">Hide for a week</button></p>`;
 }
-const cramIsNew = () => !S.meta.seenCram || Date.now() - S.meta.seenCram < 7 * DAY; // NEW badges stay a week after first look
-// Announces MCQ cram until it's been opened once (or dismissed).
-function cramNewsHTML(nbs) {
-  if (S.meta.seenCram) return '';
-  const nb = [...nbs].filter((n) => n.digest).sort((x, y) => (y.updated || 0) - (x.updated || 0))[0];
-  return `<section class="card cram-news"><div class="cram-news-ico" aria-hidden="true">⚡</div>
-    <div class="spacer stack" style="gap:4px"><div><span class="badge new-badge">NEW</span> <b>MCQ Cram mode</b></div>
-      <div class="small">Rapid-fire multiple choice that never runs out. Tap an answer, see right or wrong instantly, and it keeps going. Anything you miss comes back a few questions later until you nail it twice.</div></div>
-    <div class="row">${nb ? `<a class="btn primary" href="#/nb/${nb.id}/cram">Try it${nbs.filter((n) => n.digest).length > 1 ? `: ${esc(nb.title.slice(0, 24))}` : ''}</a>` : '<span class="small muted">Add a lecture to try it</span>'}
-      <button class="btn sm ghost" data-act="cram-news-off" aria-label="Dismiss">✕</button></div></section>`;
-}
-ACT['cram-news-off'] = async () => { S.meta.seenCram = Date.now(); await saveMeta(); render(); };
 ACT['backup-later'] = async () => { S.meta.backupNudgeOff = Date.now(); await saveMeta(); render(); };
 function nbCard(nb) {
-  const due = dueCards(nb).length; const step = upNext(nb);
+  const due = dueCards(nb).length; const m = pct(nbMastery(nb));
   return `<div class="card nb-card" data-act="open-nb" data-id="${esc(nb.id)}" role="link" tabindex="0" aria-label="Open ${esc(nb.title)}">
-    <div class="row between"><span class="tag accent">${esc(nb.course || 'Lecture')}</span><span class="row" style="gap:6px">${due ? `<span class="tag warn">${due} due</span>` : ''}<button class="nb-del" data-act="del-nb" data-id="${nb.id}" title="Delete this notebook" aria-label="Delete ${esc(nb.title)}">${icon('trash')}</button></span></div>
     <h3>${esc(nb.title)}</h3>
-    <div class="meta"><span>${icon('sources')}${nb.sources.length} source${nb.sources.length === 1 ? '' : 's'}</span><span>${icon('cards')}${nb.cards.length} cards</span><span>${icon('target')}${pct(nbMastery(nb))}% mastery</span></div>
-    <div class="meter ${lvl(nbMastery(nb))}"><i style="width:${pct(nbMastery(nb))}%"></i></div>
-    <div class="small" style="color:var(--accent);font-weight:600">Next: ${esc(step.label)} →</div>
+    <div class="small muted nb-meta">${esc(nb.course || 'Lecture')} · ${nb.cards.length} cards · ${m}% mastered${due ? ` · ${due} due` : ''}</div>
+    <div class="meter plain"><i style="width:${m}%"></i></div>
+    <div class="nb-go${nb.digest ? '' : ' todo'}">${nb.digest ? 'Continue' : nb.sources.length ? 'Build study kit' : 'Add your lecture'} <span aria-hidden="true">→</span></div>
   </div>`;
 }
 ACT['nb-rename'] = () => { const i = $('#nbTitleEdit'); $('.nb-menu')?.removeAttribute('open'); if (i) { i.focus(); i.select(); } };
@@ -1051,7 +1060,7 @@ ACT['new-nb'] = () => {
     <div class="stack"><label class="field"><span>Lecture / topic</span><input type="text" id="nbTitle" placeholder="e.g. Lecture 14 — Cardiac Cycle"></label>
     <label class="field"><span>Course (optional)</span><input type="text" id="nbCourse" placeholder="e.g. A&P II" list="courseList"></label>
     <datalist id="courseList">${[...new Set(S.notebooks.map((n) => n.course).filter(Boolean))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-    <div class="row" style="justify-content:flex-end"><button class="btn" data-act="close-modal">Cancel</button><button class="btn primary" data-act="create-nb">Create</button></div></div>`);
+    <div class="row" style="justify-content:flex-end"><button class="btn" data-act="close-modal">Cancel</button><button class="btn primary" data-act="create-nb">Create and add files →</button></div></div>`);
   setTimeout(() => $('#nbTitle')?.focus(), 30);
 };
 ACT['create-nb'] = async () => {
@@ -1158,11 +1167,10 @@ function continueHTML(nb, tab) {
   const cur = steps.indexOf(steps.find((x) => !x.done));
   const dots = `<span class="pdots" aria-hidden="true">${steps.map((x, i) => `<i class="${x.done ? 'done' : i === cur ? 'cur' : ''}" title="${esc(x.label)}${x.done ? ' ✓' : ''}"></i>`).join('')}</span>`;
   const count = `<span class="small muted">${doneN === steps.length ? 'Path complete ✓' : `${doneN} of ${steps.length} done`}</span>`;
-  if (tTab === tab) return `<div class="next-slim">${dots}${count}<span class="small next-on">· you’re here</span></div>`;
-  return `<div class="card next-card">
-    <div class="next-txt"><span class="next-k">Up next</span><b>${esc(t.label)}</b>${t.sub ? `<span class="small muted">${esc(t.sub)}</span>` : ''}</div>
-    <a class="btn primary lg next-go" href="${esc(t.href)}">Continue studying →</a>
-    <div class="next-path">${dots}${count}</div></div>`;
+  // one quiet line: the mode below owns the screen's main button
+  const nextBit = tTab === tab ? '<span class="small muted">· you’re on your next step</span>'
+    : `<span class="small next-line-txt"><span class="muted">Up next:</span> ${esc(t.label)}</span><a class="btn sm next-go" href="${esc(t.href)}">Continue →</a>`;
+  return `<div class="next-line">${dots}${count}${nextBit}</div>`;
 }
 function renderNotebook(nb, tab, arg) {
   if (tab === 'learn' && nb.digest && !nb.progress.learn) { nb.progress.learn = true; save(nb); }
@@ -1171,7 +1179,7 @@ function renderNotebook(nb, tab, arg) {
   const item = (k) => {
     const l = TABS.find((x) => x[0] === k)[1].replace(/^\S+\s/, ''); const kit = !nb.digest && KIT_TABS.includes(k);
     const on = k === tab || (k === 'lessons' && tab === 'deep') || (k === 'recall' && tab === 'checkin');
-    const badge = k === 'recall' && due ? `<span class="badge">${due}</span>` : k === 'cram' && cramIsNew() ? '<span class="badge new-badge">NEW</span>' : '';
+    const badge = k === 'recall' && due ? `<span class="badge">${due}</span>` : '';
     return `<a href="#/nb/${nb.id}/${modeHref(k)}" class="side-it${on ? ' on' : ''}${kit ? ' needs-kit' : ''}${k === 'pretest' && nb.pretest.done ? ' quiet' : ''}"${on ? ' aria-current="page"' : ''}${kit ? ' title="Build the study kit first"' : ''}>${icon(k)}<span class="side-l">${l}</span>${badge}${!on && k === next.tab ? '<span class="next-dot" title="Your next step"></span>' : ''}</a>`;
   };
   $('#view').innerHTML = `
@@ -1243,9 +1251,19 @@ function renderSources(nb, el) {
   const totalChars = nb.sources.reduce((a, s) => a + s.text.length, 0);
   const stale = nb.digest && nb.sources.some((s) => s.added > (nb.builtAt || 0));
   if (UI.building === nb.id) return renderBuilding(el);
+  const noKit = !nb.digest; const has = nb.sources.length > 0;
+  const steps = noKit ? `<ol class="kit-steps" aria-label="Getting started">
+      <li class="${has ? 'done' : 'cur'}"><b>Add your lecture</b><span>${has ? `${nb.sources.length} file${nb.sources.length === 1 ? '' : 's'} added` : 'Slides, a PDF, notes or photos'}</span></li>
+      <li class="${has ? 'cur' : ''}"><b>Build your study kit</b><span>About 30 seconds</span></li>
+      <li><b>Start studying</b><span>Lessons, flashcards, practice exam</span></li></ol>` : '';
+  const buildCard = noKit && has ? `<div class="card build-cta" id="buildCard">
+      <div><span class="next-k">Next step</span><h3>Build your study kit</h3>
+      <p class="small muted">Etch reads your ${nb.sources.length === 1 ? 'file' : `${nb.sources.length} files`} and makes short lessons, flashcards, a concept map and a practice test. Nothing else unlocks until you do this.</p></div>
+      <button class="btn primary lg" data-act="build">✨ Build study kit</button></div>` : '';
   el.innerHTML = `
   <div class="stack">
-    ${nb.sources.length ? `<div class="card overview row between">
+    ${steps}${buildCard}
+    ${has && !noKit ? `<div class="card overview row between">
       <div><h3 style="margin:0">${nb.digest ? (stale ? 'New material added' : 'Study kit ready ✓') : 'Ready to build your study kit'}</h3>
       <div class="small muted">${nb.sources.length} source${nb.sources.length === 1 ? '' : 's'} · ${nb.sources.reduce((a, s) => a + wordCount(s.text), 0).toLocaleString()} words${nb.digest ? ` · ${nb.digest.concepts.length} concepts · ${nb.cards.length} recall cards` : ''}</div></div>
       ${nb.digest && !stale ? `<button class="btn sm" data-act="build">↻ Rebuild</button>`
@@ -1259,9 +1277,9 @@ function renderSources(nb, el) {
         <button class="btn sm ghost" data-act="preview-src" data-id="${s.id}">${UI.preview === s.id ? 'Hide' : 'Preview'}</button>
         <button class="btn sm ghost" data-act="del-src" data-id="${s.id}" aria-label="Remove">✕</button></div>`).join('')}</div>` : ''}
 
-    <label class="drop" id="drop">
-      <div class="big">⬆️</div>
-      ${TOUCH ? '<b>Tap to add lecture files</b>' : '<b>Drop lecture files here</b> or click to choose'}
+    <label class="drop${has ? ' drop-small' : ' drop-main'}" id="drop">
+      ${has ? '' : '<div class="big" aria-hidden="true">⬆️</div>'}
+      ${has ? (TOUCH ? '<b>Tap to add more files</b>' : '<b>Add more files</b> · drop here or click') : TOUCH ? '<b>Tap to add your lecture files</b>' : '<b>Drop your lecture files here</b> or click to choose'}
       <div class="small muted">PDF · PowerPoint (.pptx) · Word (.docx) · images/photos · .txt/.md</div>
       <input type="file" id="fileIn" multiple accept=".pdf,.pptx,.docx,.txt,.md,image/*" class="file-hidden">
     </label>
@@ -1270,15 +1288,15 @@ function renderSources(nb, el) {
 
     <details class="more-add" ${UI.moreAdd ? 'open' : ''}><summary>More ways to add: paste text, a web or YouTube link, your study guide</summary>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:12px">
-      <div class="card stack" style="grid-column:1/-1"><h3>📋 Study guide / what’s on the exam <span class="tag accent">optional</span></h3>
+      <div class="card stack" style="grid-column:1/-1"><h3>Study guide / what’s on the exam <span class="tag accent">optional</span></h3>
         <p class="small muted" style="margin:0">Paste your professor’s study guide, learning objectives, review sheet or a past quiz. The kit and practice exams will focus on exactly these and make sure every objective is covered.</p>
         <textarea id="guideText" placeholder="e.g. 1. Describe the structure of a neuron and the function of each part. 2. Compare graded vs action potentials…">${esc(nb.sources.find((x) => x.kind === 'guide')?.text || '')}</textarea>
         <div class="row"><button class="btn" data-act="save-guide">${nb.sources.some((x) => x.kind === 'guide') ? 'Update study guide' : 'Save study guide'}</button>${nb.digest && nb.sources.some((x) => x.kind === 'guide' && x.added > (nb.builtAt || 0)) ? '<span class="small" style="color:var(--warn)">Rebuild the kit to apply it</span>' : ''}</div></div>
-      <div class="card stack"><h3>📝 Paste notes or text</h3>
+      <div class="card stack"><h3>Paste notes or text</h3>
         <input type="text" id="pasteName" placeholder="Name (e.g. My notes, Ch. 18 summary)">
         <textarea id="pasteText" placeholder="Paste lecture notes, a transcript, textbook text…"></textarea>
         <button class="btn" data-act="add-paste">Add text</button></div>
-      <div class="card stack"><h3>🌐 Add a web link or YouTube lecture</h3>
+      <div class="card stack"><h3>Add a web link or YouTube lecture</h3>
         <input type="url" id="urlIn" placeholder="https://…">
         <button class="btn" data-act="add-url">Fetch link</button>
         <p class="small muted">Articles are read as text. For a YouTube lecture, Gemini watches the video and writes timestamped study notes (about a minute).</p></div>
@@ -1326,16 +1344,24 @@ ACT['save-guide'] = async () => {
 ACT['add-paste'] = async () => {
   const nb = curNb(); const text = $('#pasteText').value; clearDraft('#pasteText'); clearDraft('#pasteName');
   if (!text.trim()) return toast('Paste some text first', 'err');
-  await addSource(nb, $('#pasteName').value.trim() || 'Pasted notes', 'text', text); toast('Added'); render();
+  await addSource(nb, $('#pasteName').value.trim() || 'Pasted notes', 'text', text); render(); if (nb.digest) toast('Added'); else kitNudge(nb);
 };
 ACT['add-url'] = async (btn) => {
   const nb = curNb(); const url = $('#urlIn').value.trim(); if (!url) return; clearDraft('#urlIn');
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Fetching…';
-  try { const r = await api('/api/fetch', { url }); await addSource(nb, r.title, r.kind, r.text); toast('Link added'); }
+  let ok = false;
+  try { const r = await api('/api/fetch', { url }); await addSource(nb, r.title, r.kind, r.text); ok = true; }
   catch (e) { aiError(e); }
-  render();
+  render(); if (ok) { if (nb.digest) toast('Link added'); else kitNudge(nb); }
 };
 
+// After material is added to a notebook with no kit yet, point straight at the build step (most people missed it).
+function kitNudge(nb) {
+  if (nb.digest || !nb.sources.length) return;
+  const r = route(); if (r.view !== 'nb' || r.id !== nb.id) return;
+  setTimeout(() => $('#buildCard')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 120);
+  toast('Added. Next: build your study kit', '', { label: 'Build now', fn: () => ACT.build() });
+}
 const ingestRender = (nb) => { const r = route(); if (r.view === 'nb' && r.id === nb.id && (r.tab || 'sources') === 'sources') render(); };
 async function ingestFiles(nb, files) {
   const useAI = $('#aiRead')?.checked && S.status.claude;
@@ -1403,6 +1429,7 @@ async function ingestFiles(nb, files) {
     } catch (e) { item.status = 'err'; item.msg = e.message; if (e.code === 'no_key' && !UI.noAI) { UI.noAI = /fund/i.test(e.message || '') ? 'fund' : 'key'; renderBanner(); openSettings(); } }
     ingestRender(nb);
   }
+  if (rows.some((x) => x.status === 'ok')) kitNudge(nb);
   setTimeout(() => { if (UI.ingest?.every((x) => x.status !== 'work')) { UI.ingest = UI.ingest.filter((x) => x.status === 'err' || x.status === 'warn'); ingestRender(nb); } }, 5000);
 }
 
@@ -1730,7 +1757,7 @@ function renderPretest(nb, el) {
   const qs = nb.digest.pretest;
   if (!nb.pretest.done) {
     el.innerHTML = `<div class="q-card stack">
-      <div class="card overview"><h2>🤔 Guess before you learn</h2>
+      <div class="card overview"><h2>Guess before you learn</h2>
       <p class="muted" style="margin:0">Just guess. It isn’t graded, and trying first (even wrong) helps the real answer stick.</p></div>
       ${qs.map((q, i) => `<div class="card"><div class="small muted">Question ${i + 1} of ${qs.length}</div><div class="q-text">${esc(q.question)}</div>
         <textarea data-pre="${i}" placeholder="Your best guess (a few words is fine)…"></textarea></div>`).join('')}
@@ -1830,7 +1857,7 @@ function renderLessons(nb, el, arg) {
   const started = infos.some((x) => x.state !== 'new');
   el.innerHTML = `<div class="stack">
     <div class="card overview lesson-hero">
-      <h2>🎓 Learn it step by step</h2>
+      <h2>Learn it step by step</h2>
       <p class="muted" style="margin:0">Small steps, a quick check after each, a short test at the end.</p>
       <div class="paper-strip slim"><span class="paper-ico">📝</span><span><b>Have paper and a pen ready.</b> <span class="small muted">You’ll sketch and jot as you go.</span></span></div>
       <div class="lesson-sum"><div class="meter"><i style="width:${pct(done / Math.max(1, cards.length))}%"></i></div><span class="small muted">${done} of ${cards.length} sections done</span></div>
@@ -2802,7 +2829,7 @@ function renderDeep(nb, el, arg) {
       <div class="deep-toc">${[['dl', '🧩 How it really works'], d.pictures?.length ? ['dp', '🖼️ Picture walk-through'] : null, ['dm', '⚠️ Common mistakes'], ['dq', `🎯 Harder questions (${done}/${qs.length})`]].filter(Boolean).map(([id, l]) => `<a href="#" data-act="deep-jump" data-to="${id}">${l}</a>`).join('')}</div>
     </div>
 
-    <section class="card lesson-card" id="dl"><div class="lesson-kicker">Part 1</div><h2>🧩 How it really works</h2>
+    <section class="card lesson-card" id="dl"><div class="lesson-kicker">Part 1</div><h2>How it really works</h2>
       ${(d.layers || []).map((x, k) => `<div class="deep-layer"><div class="deep-n">${k + 1}</div><div class="deep-body">
         <h3>${esc(x.title)} ${x.beyond ? BEYOND : ''}</h3>
         ${x.plain ? `<div class="lesson-plain"><span>🗣️ In plain words</span>${esc(x.plain)}</div>` : ''}
@@ -2810,21 +2837,21 @@ function renderDeep(nb, el, arg) {
       ${(d.connections || []).length ? `<div class="lesson-box plain"><b>🔗 How it connects</b><ul>${d.connections.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
     </section>
 
-    ${d.pictures?.length ? `<section class="card lesson-card" id="dp"><div class="lesson-kicker">Part 2</div><h2>🖼️ Picture walk-through</h2>
+    ${d.pictures?.length ? `<section class="card lesson-card" id="dp"><div class="lesson-kicker">Part 2</div><h2>Picture walk-through</h2>
       <p class="small muted" style="margin:0">Look at each part in order. Tap a picture to zoom in.</p>
       ${d.pictures.map((p) => { const sh = shots[p.image - 1]; return `<div class="deep-pic">
         ${sh ? shotStrip(`deep${i}_${p.image}`, [sh]) : ''}
         <div><h3>${esc(p.title)}</h3><ol class="deep-walk">${p.walkthrough.map((w) => `<li><b>${esc(w.part)}</b><span>${esc(w.explain)}</span></li>`).join('')}</ol></div></div>`; }).join('')}
     </section>` : ''}
 
-    <section class="card lesson-card" id="dm"><div class="lesson-kicker">Part ${d.pictures?.length ? 3 : 2}</div><h2>⚠️ Common mistakes</h2>
+    <section class="card lesson-card" id="dm"><div class="lesson-kicker">Part ${d.pictures?.length ? 3 : 2}</div><h2>Common mistakes</h2>
       ${(d.mistakes || []).map((m) => `<div class="deep-mistake">
         <div class="dm-wrong">❌ <span>${esc(m.mistake)}</span> ${m.beyond ? BEYOND : ''}</div>
         <div class="dm-right">✅ <span>${esc(m.truth)}</span></div>
         ${m.tip ? `<div class="dm-tip">💡 ${esc(m.tip)}</div>` : ''}</div>`).join('')}
     </section>
 
-    <section class="card lesson-card" id="dq"><div class="lesson-kicker">Part ${d.pictures?.length ? 4 : 3}</div><h2>🎯 Harder questions</h2>
+    <section class="card lesson-card" id="dq"><div class="lesson-kicker">Part ${d.pictures?.length ? 4 : 3}</div><h2>Harder questions</h2>
       <p class="small muted" style="margin:0">Exam-style: application and patient scenarios. No peeking.${done ? ` ${right}/${done} right so far.` : ''}</p>
       ${qs.map((q, k) => deepQHTML(nb, i, D, q, k)).join('')}
       ${done === qs.length && qs.length ? `<div class="lesson-box ex"><b>Done: ${right} of ${qs.length} right.</b><div class="small">${right === qs.length ? 'You really know this section. 🎉' : `The ${qs.length - right} you missed ${D.toRecall ? 'were added to Recall, so they come back tomorrow.' : 'are being added to Recall…'}`}</div></div>` : ''}
@@ -3142,16 +3169,16 @@ function renderLearn(nb, el) {
     <div class="card overview"><h2>${esc(d.title)}</h2><p style="margin:0">${esc(d.overview)}</p></div>
     ${noPics.length ? `<div class="card flat tight row" style="background:var(--warn-soft);border-color:transparent">🖼️ <span class="spacer small">This notebook was made before Etch kept slide pictures. Drop <b>${noPics.map((s) => esc(s.name)).join(', ')}</b> on the Files tab again to add them. Your study kit and progress stay the same.</span><a class="btn sm" href="#/nb/${nb.id}/sources">Go to Sources</a></div>` : ''}
 
-    <div class="row between section"><div><h2>🃏 Summary cards</h2><div class="small muted">Try to remember first, then reveal. Tap Study to just read.</div></div>
+    <div class="row between section"><div><h2>Summary cards</h2><div class="small muted">Try to remember first, then reveal. Tap Study to just read.</div></div>
       <div class="seg"><button class="${mode === 'study' ? 'on' : ''}" data-act="card-mode" data-m="study">Study</button><button class="${mode === 'recall' ? 'on' : ''}" data-act="card-mode" data-m="recall">Cover & recall</button></div></div>
     <div class="grid">${d.cards.map((c, i) => summaryCard(nb, c, i, mode)).join('')}</div>
 
-    <div class="row between section"><div><h2>🗺️ Concept map</h2><div class="small muted">${UI.mapMode === 'blanks' ? 'Click a dashed box and type what belongs there. Use its connections as clues.' : 'How the ideas connect. Switch to fill-the-blanks to test yourself.'}</div></div>
+    <div class="row between section"><div><h2>Concept map</h2><div class="small muted">${UI.mapMode === 'blanks' ? 'Click a dashed box and type what belongs there. Use its connections as clues.' : 'How the ideas connect. Switch to fill-the-blanks to test yourself.'}</div></div>
       <div class="seg"><button class="${UI.mapMode !== 'blanks' ? 'on' : ''}" data-act="map-mode" data-m="explore">Explore</button><button class="${UI.mapMode === 'blanks' ? 'on' : ''}" data-act="map-mode" data-m="blanks">Fill the blanks</button></div></div>
     <div class="map-wrap ${UI.mapMode === 'blanks' ? 'blanks' : ''}" id="map"><div class="spinner"></div></div>
     <div id="mapQuiz"></div>
 
-    <div class="section"><h2>💡 Key concepts</h2><div class="small muted">Generate a diagram or a silly mnemonic picture for anything that isn’t sticking. Illustrations are made by Gemini.</div></div>
+    <div class="section"><h2>Key concepts</h2><div class="small muted">Generate a diagram or a silly mnemonic picture for anything that isn’t sticking. Illustrations are made by Gemini.</div></div>
     <div class="stack">${d.concepts.map((c) => conceptCard(nb, c)).join('')}</div>
   </div>`;
   drawMap(nb);
@@ -3174,7 +3201,7 @@ function summaryCard(nb, c, i, mode) {
   if (!st?.revealed) {
     return `<div class="card scard" data-sc="${i}">${head}<div class="small muted">What were the ${c.points.length} key points? Write everything you can recall.</div>
       <textarea data-cr="${i}" placeholder="From memory…">${esc(st?.text || '')}</textarea>
-      <button class="btn primary sm" data-act="card-reveal" data-i="${i}">Reveal & compare</button></div>`;
+      <button class="btn sm" data-act="card-reveal" data-i="${i}">Reveal & compare</button></div>`;
   }
   return `<div class="card scard" data-sc="${i}">${head}<ul>${c.points.map((p, j) => `<li class="${st.hits[j] ? 'hit' : 'miss'}">${st.hits[j] ? '✓ ' : ''}${esc(p)}</li>`).join('')}</ul>
     <div class="small"><b>${st.hits.filter(Boolean).length}/${c.points.length}</b> recalled. ${st.hits.every(Boolean) ? 'Perfect! 🎉' : 'Red ones are your gaps; reread them now.'}</div>
@@ -3408,7 +3435,7 @@ function recallSession(el) {
         <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="rc-idk">I don’t know</button>${micBtn('ans')}<span class="spacer"></span>
         <button class="btn primary" data-act="rc-check" ${R.grading ? 'disabled' : ''}>${R.grading ? '<span class="spinner"></span> Grading…' : 'Check'}</button></div>`
       : `<div class="answer-box"><div class="small muted">Your answer${R.conf ? ` · you felt ${CONF[R.conf].split(' ')[1].toLowerCase()}` : ''}</div>${R.draft ? esc(R.draft) : res.verdict === null ? '<i class="muted">(answered in your head)</i>' : '<i class="muted">(blank)</i>'}</div>
-        ${res.verdict === 'incorrect' && R.conf === 'sure' ? `<div class="verdict incorrect" style="border:2px solid var(--bad)"><h3>⚠️ Confident mistake</h3><div>You were sure, but this is wrong. These are the most valuable errors to catch: read the answer, then say out loud <b>why</b> your version was wrong. Fixing a confident mistake tends to stick better than learning something new.</div></div>` : ''}
+        ${res.verdict === 'incorrect' && R.conf === 'sure' ? `<div class="verdict incorrect" style="border:2px solid var(--bad)"><h3>Confident mistake</h3><div>You were sure, but this is wrong. These are the most valuable errors to catch: read the answer, then say out loud <b>why</b> your version was wrong. Fixing a confident mistake tends to stick better than learning something new.</div></div>` : ''}
         ${res.verdict === 'correct' && R.conf === 'guess' ? `<div class="small" style="margin-top:8px;color:var(--warn)">🎲 Right, but you guessed, so this card comes back sooner until you actually know it.</div>` : ''}
         ${res.verdict ? `<div class="verdict ${vcls(res.verdict)}"><h3>${{ correct: '✅ Correct', partial: '🟡 Partly right', incorrect: '❌ Not quite' }[res.verdict]}</h3>
           ${res.feedback ? `<div>${esc(res.feedback)}</div>` : ''}${res.missing?.length ? `<div class="small" style="margin-top:6px"><b>Missing:</b> ${res.missing.map(esc).join('; ')}</div>` : ''}</div>` : ''}
@@ -3435,7 +3462,7 @@ function recallStart(nb, el, focus) {
   const courseMates = nb.course ? S.notebooks.filter((n) => n.course === nb.course && n.digest).length : 0;
   UI.aiGrade ??= S.meta.aiGrade !== false;
   el.innerHTML = `<div class="q-card stack">
-    <div class="card overview"><h2>🧠 Flashcards</h2>
+    <div class="card overview"><h2>Flashcards</h2>
       <p>Answer from memory, then check. Pulling it out of your head is what makes it stick.</p>
       ${fc ? `<p><span class="tag accent">Focus: ${esc(fc.name)}</span> <a class="small" href="#/nb/${nb.id}/recall">clear</a></p>` : ''}
       <div class="row">
@@ -3609,14 +3636,14 @@ function courseNotebooks(course) { return S.notebooks.filter((n) => (n.course ||
 function renderCourse(course) {
   const R = UI.recall; const el = $('#view');
   if (R && R.scope === 'course:' + course) {
-    el.innerHTML = `<div class="nb-head"><div><a href="#/" class="small">← All notebooks</a><h1>📚 ${esc(course)} · mixed review</h1></div></div><div id="tab" style="margin-top:14px"></div>`;
+    el.innerHTML = `<div class="nb-head"><div><a href="#/" class="small">← All notebooks</a><h1>${esc(course)} · mixed review</h1></div></div><div id="tab" style="margin-top:14px"></div>`;
     return recallSession($('#tab'));
   }
   const nbs = courseNotebooks(course);
   const due = nbs.reduce((a, n) => a + dueCards(n).length, 0);
   const weak = nbs.flatMap((nb) => weakConcepts(nb, 4).map((w) => ({ ...w, nb }))).sort((a, b) => a.m - b.m).slice(0, 8);
   UI.aiGrade ??= S.meta.aiGrade !== false;
-  el.innerHTML = `<div class="nb-head"><div><a href="#/" class="small">← All notebooks</a><h1>📚 ${esc(course)}</h1><div class="small muted">${nbs.length} lecture${nbs.length === 1 ? '' : 's'} with study kits</div></div></div>
+  el.innerHTML = `<div class="nb-head"><div><a href="#/" class="small">← All notebooks</a><h1>${esc(course)}</h1><div class="small muted">${nbs.length} lecture${nbs.length === 1 ? '' : 's'} with study kits</div></div></div>
   <div class="q-card stack" style="margin-top:16px">
     <div class="card overview"><h2>Mixed review across lectures</h2>
       <p>Cumulative exams don’t ask questions one lecture at a time, so practice the same way. Mixing topics forces you to work out <i>which</i> idea applies, which is exactly what the exam tests (this is called interleaving).</p>
@@ -3628,7 +3655,7 @@ function renderCourse(course) {
       <label class="check small" style="margin-top:10px"><input type="checkbox" id="aiGrade" ${UI.aiGrade && S.status.claude ? 'checked' : ''} ${S.status.claude ? '' : 'disabled'}> AI grades my typed answers</label>
     </div>
     <div class="card bars"><h3>Lectures</h3>${nbs.map((nb) => `<div class="b"><a href="#/nb/${nb.id}"><b>${esc(nb.title)}</b></a><div class="meter"><i style="width:${pct(nbMastery(nb))}%"></i></div><span class="small">${pct(nbMastery(nb))}%</span><span class="small muted">${dueCards(nb).length} due</span></div>`).join('')}</div>
-    ${weak.length ? `<div class="card bars"><h3>🎯 Weakest concepts in ${esc(course)}</h3>${weak.map((w) => `<div class="b"><span><b>${esc(w.c.name)}</b><div class="small muted">${esc(w.nb.title)}</div></span><div class="meter"><i style="width:${pct(w.m)}%"></i></div><span class="small">${pct(w.m)}%</span><a class="btn sm" href="#/nb/${w.nb.id}/recall/${w.c.id}">Drill</a></div>`).join('')}</div>` : ''}
+    ${weak.length ? `<div class="card bars"><h3>Weakest concepts in ${esc(course)}</h3>${weak.map((w) => `<div class="b"><span><b>${esc(w.c.name)}</b><div class="small muted">${esc(w.nb.title)}</div></span><div class="meter"><i style="width:${pct(w.m)}%"></i></div><span class="small">${pct(w.m)}%</span><a class="btn sm" href="#/nb/${w.nb.id}/recall/${w.c.id}">Drill</a></div>`).join('')}</div>` : ''}
   </div>`;
   $('#aiGrade')?.addEventListener('change', (e) => { UI.aiGrade = e.target.checked; S.meta.aiGrade = UI.aiGrade; saveMeta(); });
 }
@@ -3783,7 +3810,7 @@ function renderVideos(nb, el) {
   const groups = order.map((cid) => ({ cid, list: nb.videos.filter((v) => (order.includes(v.concept_id) ? v.concept_id : '') === cid) })).filter((g) => g.list.length);
   const watched = nb.videos.filter((v) => v.watched).length;
   el.innerHTML = `<div class="stack">
-    <div class="card overview"><h2>🎬 Videos</h2>
+    <div class="card overview"><h2>Videos</h2>
       <p class="muted" style="margin:0">Short explainers matched to this lecture. Read the “watch for” questions first, then watch.</p>
       ${busy ? `<div class="row" style="margin-top:12px"><span class="spinner"></span><span>Searching YouTube${busy.label ? ' for <b>' + esc(busy.label) + '</b>' : ''} and checking each link…</span></div>`
         : `<div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px">
@@ -3898,7 +3925,7 @@ function renderExam(nb, el) {
   if (X && X.nb === nb.id && X.phase === 'results') return examResults(nb, el);
   const weak = weakConcepts(nb, 6);
   el.innerHTML = `<div class="q-card stack">
-    <div class="card overview"><h2>📝 Practice exam</h2><p>Mixed multiple choice and short answer, like the real test.${weak.length ? ` About half targets your weak spots: <b>${weak.map((w) => esc(w.c.name)).join(', ')}</b>.` : ''}</p>
+    <div class="card overview"><h2>Practice exam</h2><p>Mixed multiple choice and short answer, like the real test.${weak.length ? ` About half targets your weak spots: <b>${weak.map((w) => esc(w.c.name)).join(', ')}</b>.` : ''}</p>
       <div class="row" style="align-items:flex-end;gap:16px"><div class="field"><span>Questions</span><div class="seg" role="group" aria-label="Number of questions">${[5, 10, 15, 20, 25, 30].map((n) => `<button type="button" class="${(UI.exCount || 15) === n ? 'on' : ''}" data-act="ex-count" data-n="${n}" aria-pressed="${(UI.exCount || 15) === n}">${n}</button>`).join('')}</div></div>
         <label class="check" style="margin-bottom:8px"><input type="checkbox" id="exTimer" checked> Timed (~1.5 min / question)</label></div>
       <div class="row" style="margin-top:12px">${X?.loading && X.nb === nb.id ? '<button class="btn primary lg" disabled><span class="spinner"></span> Writing your exam…</button>' : `<button class="btn primary lg" data-act="exam-gen">${S.status.claude ? 'Generate exam' : 'Start exam from my cards'}</button>`}</div></div>
@@ -4167,7 +4194,7 @@ function cramDraw() {
   const stats = `<div class="cram-stats"><span title="Streak">🔥 <b>${C.streak}</b></span><span><b>${C.n}</b> answered</span><span><b>${pctRight}%</b> right</span><span title="Missed, then got right twice">🛠️ <b>${C.fixed}</b> fixed</span>${C.missed.length - C.fixed > 0 ? `<span>🔁 <b>${C.missed.length - C.fixed}</b> coming back</span>` : ''}</div>`;
   const q = C.qs[C.cur];
   if (!q) {
-    box.innerHTML = `<div class="card overview"><h2>⚡ MCQ cram</h2>${stats}</div>
+    box.innerHTML = `<div class="card overview"><h2>MCQ cram</h2>${stats}</div>
       <div class="card empty">${C.loading ? '<div class="spinner lg" style="margin:0 auto"></div><p class="muted">Writing fresh questions from your lecture and fact-checking them…</p>'
         : aiOn() ? `<p class="muted">${esc(C.err || 'No multiple-choice questions yet.')}</p><button class="btn primary" data-act="cram-more">Get questions</button>`
           : '<p class="muted">No multiple-choice questions yet. Finish a section test, or turn on the AI in Settings so cram can write some for you.</p>'}</div>`;
@@ -4175,7 +4202,7 @@ function cramDraw() {
   }
   const st = C.st[q.k]; const ans = C.pick !== null; const ok = ans && C.pick === q.answer;
   const again = st?.wrong && !ans ? `<span class="tag warn">🔁 Again: you missed this ${st.wrong === 1 ? 'earlier' : `${st.wrong} times`}</span>` : '';
-  box.innerHTML = `<div class="card overview"><div class="row between"><h2 style="margin:0">⚡ MCQ cram</h2><button class="btn sm ghost" data-act="cram-end">End</button></div>${stats}</div>
+  box.innerHTML = `<div class="card overview"><div class="row between"><h2 style="margin:0">MCQ cram</h2><button class="btn sm ghost" data-act="cram-end">End</button></div>${stats}</div>
     <div class="card stack cram-q">
       <div class="row between small muted"><span>${esc(conceptName(nb, q.cid) || '')}</span>${again}</div>
       <h3 style="margin:0">${esc(q.question)}</h3>
@@ -4196,7 +4223,7 @@ ACT['cram-more'] = () => { const nb = curNb(); if (UI.cram && nb) cramTopUp(nb);
 ACT['cram-end'] = () => {
   const C = UI.cram; const nb = curNb(); if (!C || !nb) return;
   const left = C.missed.filter((k) => (C.st[k]?.need || 0) > 0);
-  modal(`<h2>⚡ Cram done</h2><p><b>${C.n}</b> answered · <b>${C.n ? Math.round((100 * C.right) / C.n) : 0}%</b> right · best streak <b>${C.best}</b> · <b>${C.fixed}</b> fixed</p>
+  modal(`<h2>Cram done</h2><p><b>${C.n}</b> answered · <b>${C.n ? Math.round((100 * C.right) / C.n) : 0}%</b> right · best streak <b>${C.best}</b> · <b>${C.fixed}</b> fixed</p>
     ${left.length ? `<p class="small muted">Still shaky (added to Recall for tomorrow):</p><ul>${left.map((k) => `<li>${esc(C.qs[k].question)}<div class="small muted">→ ${esc(C.qs[k].answer)}</div></li>`).join('')}</ul>` : '<p>Nothing left shaky. 🎉</p>'}
     <div class="row" style="justify-content:flex-end"><button class="btn" data-act="close-modal">Keep cramming</button><button class="btn primary" data-act="cram-done">Done</button></div>`);
 };
@@ -4274,7 +4301,7 @@ function stickingHTML(nb) {
   const word = brier === null ? '' : brier < 0.15 ? 'good' : brier < 0.25 ? 'fair' : 'poor';
   const sureWrong = all.filter((t) => t.c === 'sure' && t.ok < 0.5 && now - t.t < 7 * DAY).length;
   const graded = all.filter((t) => t.ai); const ov = graded.filter((t) => t.ov).length;
-  return `<div class="card bars"><h3>🧲 Is it sticking?</h3><p class="small muted">How well you remember things a day or more after you last saw them.</p>
+  return `<div class="card bars"><h3>Is it sticking?</h3><p class="small muted">How well you remember things a day or more after you last saw them.</p>
     ${ret.map((b) => `<div class="b"><span>${b.l}</span>${b.n >= 5 ? `<div class="meter ${lvl(b.r)}"><i style="width:${pct(b.r)}%"></i></div><span class="small">${pct(b.r)}%</span><span class="small muted">${b.n}×</span>` : `<span class="small muted" style="grid-column:span 3">not enough data yet${b.n ? ` (${b.n})` : ''}</span>`}</div>`).join('')}
     <div class="small" style="margin-top:10px">${rated.length >= 5 ? `Your confidence matches your answers: <b>${word}</b>.` : '<span class="muted">Tap how sure you are before checking answers to see if your confidence matches your answers.</span>'}${sureWrong ? ` ${sureWrong} “sure” answer${sureWrong > 1 ? 's were' : ' was'} wrong this week.` : ''}</div>
     ${graded.length ? `<div class="small muted" style="margin-top:4px">You changed the AI grader’s verdict on ${ov} of ${graded.length} answers (${pct(ov / graded.length)}%).</div>` : ''}</div>`;
@@ -4298,7 +4325,7 @@ function renderProgress(nb, el) {
       if (hs.length < 5) return ''; // the "Is it sticking?" panel already asks for confidence ratings
       const row = (k) => { const x = hs.filter((h) => h.c === k); const ok = x.filter((h) => h.v === 'correct').length; return { k, n: x.length, r: x.length ? ok / x.length : null }; };
       const rows = ['sure', 'unsure', 'guess'].map(row); const sure = rows[0];
-      return `<div class="card bars"><h3>📏 Confidence check</h3><p class="small muted">How often you’re actually right when you feel sure, unsure or guessing. ${sure.n >= 3 ? (sure.r >= 0.85 ? 'Your “sure” is trustworthy. Nice calibration.' : `When you feel sure you’re right only ${pct(sure.r)}% of the time, so double-check what feels obvious.`) : ''}</p>
+      return `<div class="card bars"><h3>Confidence check</h3><p class="small muted">How often you’re actually right when you feel sure, unsure or guessing. ${sure.n >= 3 ? (sure.r >= 0.85 ? 'Your “sure” is trustworthy. Nice calibration.' : `When you feel sure you’re right only ${pct(sure.r)}% of the time, so double-check what feels obvious.`) : ''}</p>
         ${rows.filter((x) => x.n).map((x) => `<div class="b"><span>${CONF[x.k]}</span><div class="meter"><i style="width:${pct(x.r)}%"></i></div><span class="small">${pct(x.r)}%</span><span class="small muted">${x.n}×</span></div>`).join('')}</div>`;
     })()}
     <div class="card bars"><h3>Concept mastery</h3><p class="small muted">Recent answers count most, and answers given a day or more later count most of all. It fades if you stop reviewing. Untested concepts count as 0%.</p>
@@ -4335,7 +4362,7 @@ function renderProfile() {
     <div class="small muted">Nameplate</div>
     <div class="plates">${PLATES.map((p) => `<button type="button" class="plate-opt plate plate-${p.style} ${plate.id === p.id ? 'on' : ''} ${owned(p) ? '' : 'locked'}" data-act="prof-plate" data-v="${p.id}" style="--pc:${plateColor(p)}">${owned(p) ? esc(p.name.replace(' nameplate', '')) : lockText(p)}</button>`).join('')}</div>
   </section>
-  ${S.status.public ? `<section class="card stack lb-prof"><h2>🏆 Leaderboard</h2>
+  ${S.status.public ? `<section class="card stack lb-prof"><h2>Leaderboard</h2>
     ${S.meta.lbJoined ? `<p class="small muted" style="margin:0">You’re on the board as <b>${esc(P.name || '…')}</b>. Only your display name, rank and XP are shown.</p>
       <div class="row"><a class="btn primary" href="#/leaderboard">See the leaderboard</a><button class="btn ghost" data-act="lb-leave">Leave</button></div>`
     : `<p class="small muted" style="margin:0">Compete with everyone on Etch. It resets every Sunday, and the week’s #1 wins the 👑 Weekly Champion title and a gold nameplate. Only your display name, rank and XP are shown.</p>
@@ -4432,7 +4459,6 @@ function fmtUntil(iso) {
   const d = Math.floor(ms / 86400e3), h = Math.floor(ms / 3600e3) % 24, m = Math.floor(ms / 60e3) % 60;
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
 }
-const MEDAL = ['🥇', '🥈', '🥉'];
 // a player's title + nameplate, shown only if their XP (or a weekly win) really unlocks it
 function lbLook(r) {
   const ok = (item) => item && (item.special ? !!r.champ : tierAt(r.total || 0) >= item.at);
@@ -4441,8 +4467,8 @@ function lbLook(r) {
 }
 function lbRows(rows, empty) {
   return rows.length ? rows.map((r, i) => { const { title, plate } = lbLook(r); return `<div class="lb-row ${r.me ? 'me' : ''} ${i < 3 ? 'top' : ''} ${plate ? `plate plate-${plate.style}` : ''}"${plate ? ` style="--pc:${plateColor(plate)}"` : ''}>
-      <span class="lb-place">${MEDAL[i] || `#${i + 1}`}</span>${emblem(tierAt(r.total), 24)}
-      <span class="lb-who"><span class="lb-name">${esc(r.name)}${r.champ ? ' <span title="Weekly champion">👑</span>' : ''}${r.me ? ' <span class="tag accent">you</span>' : ''}</span>${title ? `<span class="lb-title">${title.special ? '👑 ' : ''}${esc(title.name)}</span>` : `<span class="lb-title lb-rank">${esc(tierLabel(tierAt(r.total || 0)))}</span>`}</span>
+      <span class="lb-place">${i + 1}</span>${emblem(tierAt(r.total), 24)}
+      <span class="lb-who"><span class="lb-name">${esc(r.name)}${r.champ ? ' <span class="small muted">· champion</span>' : ''}${r.me ? ' <span class="tag accent">you</span>' : ''}</span>${title ? `<span class="lb-title">${esc(title.name)}</span>` : `<span class="lb-title lb-rank">${esc(tierLabel(tierAt(r.total || 0)))}</span>`}</span>
       <b class="lb-xp">${r.xp.toLocaleString()}<span> XP</span></b>${route().admin ? `<button class="btn sm ghost lb-x" data-act="lb-admin-del" data-n="${esc(r.name)}" aria-label="Remove ${esc(r.name)}">✕</button>` : ''}</div>`; }).join('') : `<p class="muted" style="margin:0">${empty}</p>`;
 }
 function renderLeaderboard() {
@@ -4453,24 +4479,23 @@ function drawLeaderboard(d) {
   const box = $('#lbBox'); if (!box || !d) return;
   const tab = UI.lbTab || 'week'; const rows = tab === 'week' ? d.weekly : d.allTime;
   const place = d.me?.joined ? (tab === 'week' ? d.me.weekPlace : d.me.allPlace) : 0;
-  box.innerHTML = `${route().admin ? `<section class="card stack fund-admin"><h2>💜 AI fund (owner)</h2><div data-fund></div>
+  box.innerHTML = `${route().admin ? `<section class="card stack fund-admin"><h2>AI fund (owner)</h2><div data-fund></div>
     <p class="small muted" style="margin:0">Add each donation here so the site’s AI keeps running. When the fund is used up, visitors are asked to add their own free key.</p>
     <div class="row fund-add"><input type="number" id="fundAdd" min="0" step="0.01" placeholder="Amount ($)"><input type="text" id="fundNote" maxlength="80" placeholder="Note (e.g. Zelle from Sam)"><button class="btn primary" data-act="fund-add">Add to fund</button></div>
     <div class="row"><button class="btn sm" data-act="fund-set">Set the total…</button><button class="btn sm ghost" data-act="fund-reset">Reset spent to $0</button></div>
     <div class="small muted" id="fundLog"></div></section>` : ''}
   <section class="card lb-head stack">
-    <div class="row between"><h1 style="margin:0">🏆 Leaderboard</h1><span class="small muted">${d.players} player${d.players === 1 ? '' : 's'}</span></div>
+    <div class="row between"><h1 style="margin:0">Leaderboard</h1><span class="small muted">${d.players} player${d.players === 1 ? '' : 's'}</span></div>
     <div class="seg lb-tabs">${[['week', 'This week'], ['all', 'All time']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="lb-tab" data-v="${k}">${l}</button>`).join('')}</div>
     <div class="small muted">${tab === 'week' ? `Week of ${fmtWeek(d.week)} · resets Sunday at midnight (ET), in <b id="lbCountdown">${fmtUntil(d.resetsAt)}</b>` : 'Total XP earned on Etch.'}</div>
   </section>
-  ${tab === 'week' ? `<section class="card lb-prize"><div class="lb-prize-ico">🎁</div><div class="spacer"><b>This week’s prize</b>
-    <div class="small">🥇 <b>#1</b> when the week resets wins the <b>👑 Weekly Champion</b> title and the <b>gold Champion nameplate</b>, theirs to keep, plus a crown by their name. 🥈🥉 #2 and #3 make the Hall of Champions.</div></div></section>` : ''}
+  ${tab === 'week' ? `<p class="small muted lb-prize-line">#1 when the week resets wins the Weekly Champion title and a gold nameplate. #2 and #3 join the Hall of Champions.</p>` : ''}
   ${S.meta.lbJoined ? '' : `<section class="card lb-join row between"><div><b>Want to be on the board?</b><div class="small muted">Only your display name, rank and XP are shown.</div></div>
     <button class="btn primary" data-act="lb-join">Join</button></section>`}
   <section class="card lb-list">${lbRows(rows, tab === 'week' ? 'No one has scored this week yet. Study a little and you’re #1!' : 'No one has joined yet. Be the first!')}</section>
   ${place > 50 ? `<p class="small muted" style="text-align:center">You’re #${place}. Keep going!</p>` : ''}
-  ${d.champions.length ? `<section class="card stack"><h2>🏛️ Hall of Champions</h2>${d.champions.map((c) => `<div class="hall-row"><span class="small muted">Week of ${fmtWeek(c.week)}</span>
-    <div>${c.top.map((x, i) => `<span class="hall-pl">${MEDAL[(x.place || i + 1) - 1]} ${esc(x.name)} <span class="muted small">${x.xp.toLocaleString()} XP</span></span>`).join('')}</div></div>`).join('')}</section>` : ''}
+  ${d.champions.length ? `<section class="card stack"><h2>Hall of Champions</h2>${d.champions.map((c) => `<div class="hall-row"><span class="small muted">Week of ${fmtWeek(c.week)}</span>
+    <div>${c.top.map((x, i) => `<span class="hall-pl">${x.place || i + 1}. ${esc(x.name)} <span class="muted small">${x.xp.toLocaleString()} XP</span></span>`).join('')}</div></div>`).join('')}</section>` : ''}
   ${S.meta.lbJoined ? `<p class="small muted" style="text-align:center">You’re on the board as <b>${esc(prof().name)}</b> · <a href="#" data-act="lb-leave">Leave the leaderboard</a></p>` : ''}`;
   if (route().admin) fillFund(true);
   clearInterval(UI.lbTick);
@@ -4488,7 +4513,7 @@ function homeLbCard() {
         <div class="row between lb-home-top"><div class="seg">${[['week', 'This week'], ['all', 'All time']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="lb-home-tab" data-v="${k}">${l}</button>`).join('')}</div>
           <span class="small muted">${rows.length} ${rows.length === 1 ? 'player' : 'players'}${tab === 'week' ? ` · resets in ${fmtUntil(d.resetsAt)}` : ''}</span></div>
         <div class="lb-list lb-scroll">${lbRows(rows, tab === 'week' ? 'No one has scored this week yet. Your next study session could put you at #1!' : 'No one has joined yet. Be the first!')}</div>
-        ${S.meta.lbJoined ? '' : '<div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="lb-join">Join the leaderboard</button><span class="small muted">Resets every Sunday · #1 wins a crown</span></div>'}</div>`;
+        ${S.meta.lbJoined ? '' : '<div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="lb-join">Join the leaderboard</button><span class="small muted">Resets every Sunday</span></div>'}</div>`;
     UI.lbHomeTabShown = tab;
     const box = h.querySelector('.lb-scroll');
     if (keep !== null) box.scrollTop = keep;
@@ -4812,7 +4837,7 @@ function pomoInit() {
 // settings section
 function pomoSettingsHTML() {
   const num = (k, label, min, max) => `<label class="field"><span>${label}</span><input type="number" inputmode="numeric" min="${min}" max="${max}" step="1" data-pmc="${k}" value="${PMC[k]}"></label>`;
-  return `<h3>⏳ Focus timer</h3>
+  return `<h3>Focus timer</h3>
     <div class="pm-set">${num('focus', 'Focus (min)', 1, 120)}${num('short', 'Short break', 1, 60)}${num('long', 'Long break', 1, 60)}${num('every', 'Long break every', 2, 8)}</div>
     <div class="small muted">“Long break every” counts focus blocks (4 means a long break after every 4th).</div>
     <div class="stack" style="margin-top:8px">
