@@ -1426,3 +1426,14 @@ html .topbar .icon-btn.quiet:hover, html .topbar .icon-btn.quiet.on { background
   .build-cta { grid-template-columns: 1fr; padding: 18px; } .build-cta .btn { width: 100%; }
 }
 .nb-go.todo { color: var(--text); }
+
+/* ── donation ask on home (Dec 12) ── */
+.card.donate-home { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 14px; padding: 18px 20px;
+  border: 1.5px solid color-mix(in srgb, var(--warn, #f5a524) 45%, var(--border)); background: color-mix(in srgb, var(--warn, #f5a524) 5%, var(--surface)); }
+.card.donate-home.urgent { border-color: var(--warn, #f5a524); background: color-mix(in srgb, var(--warn, #f5a524) 10%, var(--surface)); }
+.donate-home .dh-txt { flex: 1 1 320px; display: grid; gap: 4px; min-width: 0; }
+.donate-home .dh-txt > b { font-size: 1.02rem; }
+.donate-home.urgent .dh-txt > b { color: var(--warn, #f5a524); }
+.donate-home .dh-btns { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.donate-home .fund-meter { max-width: 420px; }
+@media (max-width: 520px) { .donate-home .dh-btns { width: 100%; } .donate-home .dh-btns .btn { flex: 1; } }

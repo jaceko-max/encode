@@ -507,7 +507,7 @@ function renderBanner() {
   const st = S.status;
   let msg = '';
   if (st.edgeOffline) msg = 'Can’t reach the AI service right now. Your notebooks and cards still work; try the AI again later.';
-  else if (UI.noAI === 'fund') msg = 'The site’s shared AI fund is used up for now. You can keep studying and grade yourself, or add your own free Gemini key in Settings to turn the AI back on.';
+  else if (UI.noAI === 'fund') msg = 'The AI is off: the site’s donation fund is used up. A $1 donation helps turn it back on for everyone (<button class="linklike" data-act="donate-info">donate</button>). Meanwhile you can keep studying and grade yourself, or add your own free Gemini key in Settings.';
   else if (UI.noAI) msg = 'The AI tutor needs a Gemini key. You can keep studying and grade yourself, or add a key in Settings.';
   else if (!st.claude) msg = 'The AI tutor needs a free Gemini key. Add yours in Settings (it takes a minute). Until then you can explore the sample lecture and grade yourself.';
   $('#banner').innerHTML = msg ? `<div class="banner"><div class="card"><span>⚠️</span><span class="spacer small">${msg}</span><button class="btn sm" data-act="settings">Settings</button></div></div>` : '';
@@ -641,7 +641,7 @@ function renderPage() {
 }
 function footHTML() {
   const show = S.status.public && S.notebooks.some((n) => n.digest);
-  return `Created by Ko${show ? ` · <span>Help keep Etch free: <button class="linklike" data-act="donate-info">donate $1</button></span><span data-fund-text></span>` : ''}`;
+  return `Created by Ko${show ? ` · <span>Etch runs on donations. <button class="linklike" data-act="donate-info">Donate $1</button> to keep the AI on</span><span data-fund-text></span>` : ''}`;
 }
 function renderFoot() { const f = document.getElementById('siteFoot'); if (!f) return; const h = footHTML(); if (f.dataset.h !== h) { f.dataset.h = h; f.innerHTML = h; } fillFund(); }
 function renderPageInner() {
@@ -872,7 +872,7 @@ if (LOOK.own?.kind === 'upload') loadOwn(); // so its preview is ready in Settin
 const DONATE_TO = ['kojace263', 'gmail.com'].join('@');
 function donateCard() {
   return `<div class="card donate"><span class="donate-ico">${icon('coffee')}</span>
-    <div class="spacer"><b>Help keep Etch free</b><div class="small muted">The AI costs real money to run. If Etch helps you study, please donate $1 on Zelle to <b class="donate-to">${DONATE_TO}</b>. <span style="white-space:nowrap">Thank you! – Ko</span></div>
+    <div class="spacer"><b>Etch runs on donations</b><div class="small muted">Every study kit, lesson and graded answer costs real money in AI fees, and I pay for it myself. When the fund below runs out, the AI shuts off for everyone until donations refill it. If Etch helps you study, please send $1 on Zelle to <b class="donate-to">${DONATE_TO}</b>. <span style="white-space:nowrap">Thank you! – Ko</span></div>
       <div data-fund></div></div>
     <div class="donate-btns"><button class="btn sm" data-act="copy-donate">Copy email</button><a class="btn sm primary" data-donate-link hidden target="_blank" rel="noopener">Donate by card</a></div></div>`;
 }
@@ -898,8 +898,26 @@ function fillFund(force) {
     document.querySelectorAll('[data-fund]').forEach((el) => { el.innerHTML = fundMeterHTML(d); });
     document.querySelectorAll('[data-fund-text]').forEach((el) => { el.textContent = d?.enabled && d.total > 0 ? ` · ${money(d.left)} of ${money(d.total)} AI fund left` : ''; });
     document.querySelectorAll('[data-donate-link]').forEach((el) => { if (d?.donate) { el.href = d.donate; el.hidden = false; } });
+    const home = document.querySelector('[data-donate-home]');
+    if (route().view === 'home' && (!!home !== !!homeDonateHTML() || (home && home.classList.contains('urgent') !== !!fundLow(d)))) render();
   }).catch(() => {});
 }
+// Home-page donation ask. "Not now" hides it for 3 days, unless the fund is low or empty.
+const fundLow = (d) => d?.enabled && (!(d.total > 0) || d.left / d.total < 0.25);
+function homeDonateHTML() {
+  const st = S.status; if (!st.public || st.ownKey || !S.notebooks.length) return '';
+  const d = UI.fund?.data; const low = fundLow(d); const empty = d?.enabled && !(d.left > 0.005);
+  if (!low && Date.now() - (S.meta.donateOff || 0) < 3 * DAY) return '';
+  const head = empty ? 'The AI is off until donations come in' : low ? 'The AI fund is almost empty' : 'Etch runs on donations';
+  const body = empty ? 'The donation fund that pays for Etch’s AI is used up, so building kits and grading answers is paused for everyone.'
+    : low ? 'Without new donations, Etch’s AI shuts off for everyone soon. Even $1 keeps it running.'
+    : 'Every study kit, lesson and graded answer costs real money in AI fees, and Ko pays for it out of pocket. When the fund runs out, the AI shuts off for everyone.';
+  return `<section class="card donate-home${low ? ' urgent' : ''}" data-donate-home>
+    <div class="dh-txt"><b>${head}</b><span class="small muted">${body} If Etch helps you, please send $1 on Zelle to <b class="donate-to">${DONATE_TO}</b>.</span><div data-fund></div></div>
+    <div class="dh-btns"><button class="btn sm" data-act="copy-donate">Copy Zelle email</button><a class="btn sm" data-donate-link hidden target="_blank" rel="noopener">Donate by card</a>${low ? '' : '<button class="linklike small" data-act="donate-later">Not now</button>'}</div>
+  </section>`;
+}
+ACT['donate-later'] = async () => { S.meta.donateOff = Date.now(); await saveMeta(); render(); };
 ACT['donate-info'] = () => { modal(`${donateCard()}<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-act="close-modal">Close</button></div>`); fillFund(); };
 ACT['copy-donate'] = async () => {
   try { await navigator.clipboard.writeText(DONATE_TO); toast('Email copied. Paste it in Zelle 💜'); }
@@ -987,6 +1005,7 @@ function renderHome() {
     ${rest.length ? `<details class="plan-more"><summary>${rest.length} more for today</summary><ol class="plan">${rest.map((x) => { const n = steps.indexOf(x); return `<li><span class="plan-ico">${icon(x.icon)}</span>
       <div class="plan-txt"><b>${esc(x.label)}</b><span class="small muted">${esc(x.sub)}</span></div><button class="btn sm" data-act="plan-go" data-n="${n}">Go</button></li>`; }).join('')}</ol></details>` : ''}
   </section>` : '<section class="card next-card home-next done"><div class="next-txt"><span class="next-k">Today</span><b>All done for today ✓</b><span class="small muted">Nice work. Come back tomorrow for your next reviews.</span></div></section>'}
+  ${homeDonateHTML()}
 
 
   <section class="section">
