@@ -4501,7 +4501,7 @@ function drawLeaderboard(d) {
   box.innerHTML = `${route().admin ? `<section class="card stack fund-admin"><h2>AI fund (owner)</h2><div data-fund></div>
     <p class="small muted" style="margin:0">Add each donation here so the site’s AI keeps running. When the fund is used up, visitors are asked to add their own free key.</p>
     <div class="row fund-add"><input type="number" id="fundAdd" min="0" step="0.01" placeholder="Amount ($)"><input type="text" id="fundNote" maxlength="80" placeholder="Note (e.g. Zelle from Sam)"><button class="btn primary" data-act="fund-add">Add to fund</button></div>
-    <div class="row"><button class="btn sm" data-act="fund-set">Set the total…</button><button class="btn sm ghost" data-act="fund-reset">Reset spent to $0</button></div>
+    <div class="row"><button class="btn sm primary" data-act="fund-match">Match Google’s balance…</button><button class="btn sm" data-act="fund-set">Set the total…</button><button class="btn sm ghost" data-act="fund-reset">Reset spent to $0</button></div>
     <div class="small muted" id="fundLog"></div></section>` : ''}
   <section class="card lb-head stack">
     <div class="row between"><h1 style="margin:0">Leaderboard</h1><span class="small muted">${d.players} player${d.players === 1 ? '' : 's'}</span></div>
@@ -4562,6 +4562,12 @@ ACT['fund-add'] = async () => {
   const v = parseFloat($('#fundAdd')?.value || ''); if (!(v > 0)) return toast('Type an amount first');
   const j = await fundAdmin({ add: v, note: $('#fundNote')?.value || '' });
   if (j) { toast(`Added ${money(v)} · ${money(j.left)} left`); $('#fundAdd').value = ''; $('#fundNote').value = ''; }
+};
+// Line the meter up with the real credit left in Google AI Studio (Spend page): total = what Etch has counted + that balance.
+ACT['fund-match'] = async () => {
+  const v = parseFloat((prompt('How much credit does Google AI Studio say is left? (Spend page: credit minus total cost, e.g. 1.73)') || '').replace(/[$,\s]/g, '')); if (!(v >= 0)) return;
+  let d; try { d = await fundFetch(true); } catch { return toast('Couldn’t read the fund. Try again.', 'err'); }
+  const j = await fundAdmin({ total: Math.round(((+d.spent || 0) + v) * 100) / 100 }); if (j) toast(`Matched: ${money(j.left)} left`);
 };
 ACT['fund-set'] = async () => {
   const v = parseFloat(prompt('Total money in the AI fund, in dollars (e.g. 15). 0 pauses the site’s AI key:') || ''); if (!(v >= 0)) return;
