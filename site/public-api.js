@@ -261,7 +261,7 @@
     }),
     grade: obj({ verdict: { type: 'string', enum: ['correct', 'partial', 'incorrect'] }, score: N, feedback: S, missing: SA }),
     feynman: obj({ score: N, verdict: { type: 'string', enum: ['mastered', 'solid', 'developing', 'needs_work'] }, nailed: SA, gaps: SA, misconceptions: SA, follow_up_question: S, better_analogy: S }),
-    exam: obj({ questions: arr(obj({ type: { type: 'string', enum: ['mcq', 'short'] }, question: S, options: SA, answer: S, explanation: S, concept_id: S })) }),
+    exam: obj({ questions: arr(obj({ type: { type: 'string', enum: ['mcq', 'short'] }, question: S, options: SA, answer: S, explanation: S, concept_id: S, source_ref: S })) }),
     svg: obj({ svg: S, caption: S }),
     transcribe: obj({ title: S, text: S }),
     lesson: obj({
@@ -583,7 +583,10 @@ better_analogy: one vivid analogy that could help them. Be honest but encouragin
 plausible distractors based on common confusions, answer = the exact text of the correct option) and short answer
 (type "short": options = []). About two thirds mcq. Interleave topics rather than grouping them. Include at least one
 application/clinical-scenario question. explanation: why the answer is right and why the tempting wrong choice is wrong.
-concept_id must be from the concept list given. Do not reuse the wording of the questions listed as already seen.
+Real exams test the WHOLE lecture, details included: spread the questions across all of the slides/pages listed (no
+long stretch untested), not just the headline concepts. source_ref: the slide/page the question tests ("Slide 12").
+concept_id: the closest concept from the list given (use the nearest one even when the question tests a detail the
+list doesn't name). Do not reuse the wording of the questions listed as already seen.
 If a source has kind="guide" (the student's study guide / exam objectives), weight the exam toward those objectives.
 Every correct answer must be settled by the lecture material, with exactly one defensible option.
 ${FAITHFUL}`,
@@ -767,7 +770,8 @@ For each topic, write the YouTube search that will surface a great teaching vide
     exam(p) {
       const concepts = (p.concepts || []).map((c) => `${c.id}: ${c.name}`).join('\n');
       const seen = (p.seen || []).slice(0, 60).map((q) => `- ${q}`).join('\n');
-      const msg = `Write ${Math.round(p.count || 10)} questions.${p.mcqOnly ? ' This is a multiple-choice drill: EVERY question must be type "mcq" with exactly 4 options (ignore the mix rule). Each one tests a single clear fact or idea from the material, with one unambiguous right answer.' : ''}\nConcept list:\n${concepts}\nWeak concepts to emphasize (about half the questions): ${(p.weak || []).join(', ') || 'none yet'}\nAlready seen questions (avoid repeating):\n${seen || '- none'}`;
+      const units = (p.units || []).slice(0, 400);
+      const msg = `Write ${Math.round(p.count || 10)} questions.${p.mcqOnly ? ' This is a multiple-choice drill: EVERY question must be type "mcq" with exactly 4 options (ignore the mix rule). Each one tests a single clear fact or idea from the material, with one unambiguous right answer.' : ''}\nConcept list:\n${concepts}\n${units.length ? `Slides/pages with content (spread the questions across all of them): ${units.join(', ')}\n` : ''}Weak concepts to emphasize (about a third of the questions): ${(p.weak || []).join(', ') || 'none yet'}\nAlready seen questions (avoid repeating):\n${seen || '- none'}`;
       return callJSON({ sources: p.sources, task: TASK.exam, parts: msg, schema: SCHEMA.exam, thinking: 1024, maxTokens: 20000, wait: 150000 });
     },
     async svg(p) {
@@ -837,7 +841,8 @@ For each topic, write the YouTube search that will surface a great teaching vide
       const out = await gemini(body, { firstByteMs: 240000 });
       if (out.text.length < 200) throw new AIErr('Gemini couldn’t read that video. Copy the transcript from YouTube (••• → Show transcript) and paste it as text instead.');
       const title = (out.text.split('\n').find((l) => l.trim()) || 'YouTube video').replace(/^[#*\s]+|[*\s]+$/g, '').slice(0, 120);
-      return { title, text: out.text, kind: 'youtube' };
+      const cut = out.finish === 'MAX_TOKENS';
+      return { title, text: cut ? `${out.text}\n\n(These notes stop here: the video was too long to finish. Paste its transcript to cover the rest.)` : out.text, kind: 'youtube', cut };
     }
     const j = await edgeFetch(url);
     if (j.status >= 400) throw new AIErr(`That site returned an error (${j.status}).`);

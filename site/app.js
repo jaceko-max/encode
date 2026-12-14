@@ -1369,7 +1369,7 @@ ACT['add-url'] = async (btn) => {
   const nb = curNb(); const url = $('#urlIn').value.trim(); if (!url) return; clearDraft('#urlIn');
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Fetching…';
   let ok = false;
-  try { const r = await api('/api/fetch', { url }); await addSource(nb, r.title, r.kind, r.text); ok = true; }
+  try { const r = await api('/api/fetch', { url }); await addSource(nb, r.title, r.kind, r.text); ok = true; if (r.cut) toast('The video was too long for the notes to finish. Paste its transcript too (YouTube: ••• → Show transcript) so nothing is missed.', 'err'); }
   catch (e) { aiError(e); }
   render(); if (ok) { if (nb.digest) toast('Link added'); else kitNudge(nb); }
 };
@@ -1392,48 +1392,60 @@ async function ingestFiles(nb, files) {
     const f = files[i]; const item = rows[i];
     try {
       const ext = (f.name.split('.').pop() || '').toLowerCase();
-      // Re-adding a deck that's already in the notebook only fills in its pictures (keeps the study kit as is).
+      let name = f.name;
+      // Re-adding the SAME deck only fills in its pictures (keeps the study kit as is). A different file that just
+      // shares the name (every week's "Lecture.pptx") is new material: add it as its own source.
       const existing = ['pdf', 'pptx'].includes(ext) && nb.sources.find((s) => s.name === f.name);
       if (existing) {
-        item.msg = 'pulling slide pictures…'; ingestRender(nb);
-        const numbering = existing.numbering || (ext === 'pptx' ? 'file' : 'page');
-        const items = ext === 'pdf' ? (await pdfRead(await f.arrayBuffer(), true)).visuals : (await pptxRead(f)).visuals;
-        await putVisuals(existing.id, numbering, items);
-        existing.numbering = numbering; existing.images = items.length; await save(nb);
-        item.status = 'ok'; item.msg = `added ${items.length} slide picture${items.length === 1 ? '' : 's'}`; ingestRender(nb);
-        continue;
+        item.msg = 'checking if it’s the same file…'; ingestRender(nb);
+        const read = ext === 'pdf' ? await pdfRead(await f.arrayBuffer(), true) : await pptxRead(f);
+        if (sameText(read.text, existing.text)) {
+          const numbering = existing.numbering || (ext === 'pptx' ? 'file' : 'page');
+          await putVisuals(existing.id, numbering, read.visuals);
+          existing.numbering = numbering; existing.images = read.visuals.length; await save(nb);
+          item.status = 'ok'; item.msg = `already added · refreshed ${read.visuals.length} slide picture${read.visuals.length === 1 ? '' : 's'}`; ingestRender(nb);
+          continue;
+        }
+        name = uniqueSourceName(nb, f.name); item.name = name;
       }
       if (ext === 'pdf') {
         const buf = await f.arrayBuffer();
         item.msg = 'reading pages…'; ingestRender(nb);
         const { text, pages, visuals } = await pdfRead(buf.slice(0), true);
-        const sparse = text.replace(/\[Page \d+\]/g, '').trim().length < pages * 60;
+        // scanned: little text overall, or a quarter of the pages have almost none (a half-scanned handout)
+        const perPage = pageSegments(text); const empties = [...Array(pages)].filter((_, k) => (perPage.get(k + 1) || '').trim().length < 20).length;
+        const sparse = text.replace(/\[Page \d+\]/g, '').trim().length < pages * 60 || (pages >= 4 && empties / pages >= 0.25);
         let final = text; let note = ''; let scanned = false;
         if ((useAI || sparse) && S.status.claude) {
           if (f.size > 14e6) { if (sparse) scanned = true; else note = 'too large for AI reading, using text only'; }
           else {
             item.msg = `AI reading ${pages} pages + diagrams…`; ingestRender(nb);
-            try { final = (await ai('transcribe', { media_type: 'application/pdf', data: b64FromBuffer(buf) })).text; }
-            catch (e) { if (sparse) throw e; note = 'AI read failed, using text only'; }
+            try {
+              const aiText = (await ai('transcribe', { media_type: 'application/pdf', data: b64FromBuffer(buf) })).text;
+              const m = mergePdfText(text, aiText, pages); final = m.text;
+              if (m.filled) note = `${m.filled} page${m.filled === 1 ? '' : 's'} the AI skipped or shortened were filled in from the PDF text`;
+            } catch (e) { if (sparse) throw e; note = 'AI read failed, using text only'; }
           }
         } else if (sparse) throw new Error('This PDF looks scanned. Turn on the AI tutor (Settings) to read it.');
-        const src = await addSource(nb, f.name, 'pdf', final, { numbering: 'page', images: visuals.length });
+        const src = await addSource(nb, name, 'pdf', final, { numbering: 'page', images: visuals.length });
         await putVisuals(src.id, 'page', visuals);
         if (scanned) { // added for its page pictures, but a kit built from it would be guesswork: say so and keep the warning up
           item.status = 'warn'; item.msg = `This PDF looks scanned — little text was found in its ${pages} pages, and it’s too big for AI reading (max 14 MB). Split it or export fewer pages, then add those.`;
           ingestRender(nb); continue;
         }
         item.msg = note ? `${pages} pages · ${note}` : `${pages} pages`;
+        if (/failed|too large/.test(note)) item.status = 'warn';
       } else if (ext === 'pptx') {
         item.msg = 'reading slides & pictures…'; ingestRender(nb);
-        const { text, visuals } = await pptxRead(f);
-        const src = await addSource(nb, f.name, 'pptx', text, { numbering: 'order', images: visuals.length });
+        const { text, visuals, picOnly, extras } = await pptxRead(f);
+        const src = await addSource(nb, name, 'pptx', text, { numbering: 'order', images: visuals.length });
         await putVisuals(src.id, 'order', visuals);
-        item.msg = `slides + ${visuals.length} picture${visuals.length === 1 ? '' : 's'}`;
+        item.msg = `slides + ${visuals.length} picture${visuals.length === 1 ? '' : 's'}${extras ? ` · text from ${extras} diagram${extras === 1 ? '' : 's'}/chart${extras === 1 ? '' : 's'}` : ''}`;
+        if (picOnly.length) { item.status = 'warn'; item.msg += ` · slide${picOnly.length === 1 ? '' : 's'} ${compactNums(picOnly)} ${picOnly.length === 1 ? 'has' : 'have'} no text, only pictures: the kit learns ${picOnly.length === 1 ? 'it' : 'them'} from the slide pictures only, so check ${picOnly.length === 1 ? 'it' : 'them'} yourself`; }
       } else if (ext === 'ppt') {
         throw new Error('Old .ppt format: open it in PowerPoint/Keynote and save as .pptx or PDF first.');
       } else if (ext === 'docx') {
-        await addSource(nb, f.name, 'docx', await docxText(f));
+        await addSource(nb, name, 'docx', await docxText(f));
       } else if (f.type.startsWith('image/') || /^(png|jpe?g|gif|webp|heic)$/.test(ext)) {
         if (!S.status.claude) throw new Error('Reading photos needs the AI tutor — see Settings');
         item.msg = 'AI reading image…'; ingestRender(nb);
@@ -1444,7 +1456,8 @@ async function ingestFiles(nb, files) {
       } else {
         await addSource(nb, f.name, 'text', await f.text());
       }
-      item.status = 'ok'; if (item.msg === 'reading…') item.msg = 'added';
+      if (item.status !== 'warn') item.status = 'ok'; if (item.msg === 'reading…') item.msg = 'added';
+      if (name !== f.name) item.msg += ` · added as “${name}” (a different file with the same name was already here)`;
     } catch (e) { item.status = 'err'; item.msg = e.message; if (e.code === 'no_key' && !UI.noAI) { UI.noAI = /fund/i.test(e.message || '') ? 'fund' : 'key'; renderBanner(); openSettings(); } }
     ingestRender(nb);
   }
@@ -1526,17 +1539,78 @@ async function slideOrder(zip) {
   return Object.keys(zip.files).filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f)).sort((a, b) => fileNum(a) - fileNum(b)).map((p) => ({ path: p, file: fileNum(p) }));
 }
 // PowerPoint: slide text + speaker notes + the pictures placed on each slide.
+// Same deck again? Compare word sets, so a re-export or an AI-read copy of the same slides still counts as the same.
+function sameText(x, y) {
+  const set = (t) => new Set(norm(String(t || '').replace(/\[(Page|Slide) \d+\]/g, ' ')).split(' ').filter((w) => w.length > 3));
+  const A = set(x), B = set(y); if (!A.size || !B.size) return A.size === B.size;
+  let hit = 0; for (const w of A) if (B.has(w)) hit++;
+  return hit / Math.min(A.size, B.size) >= 0.8 && Math.min(A.size, B.size) / Math.max(A.size, B.size) >= 0.6;
+}
+function uniqueSourceName(nb, name) {
+  const dot = name.lastIndexOf('.'); const base = dot > 0 ? name.slice(0, dot) : name; const ext = dot > 0 ? name.slice(dot) : '';
+  for (let k = 2; ; k++) { const n = `${base} (${k})${ext}`; if (!nb.sources.some((s) => s.name === n)) return n; }
+}
+// "[Page 3] …" text → Map(3 → text of page 3)
+function pageSegments(text) {
+  const out = new Map(); const parts = String(text || '').split(/\[(?:Page|Slide) (\d+)\]/);
+  for (let k = 1; k + 1 < parts.length; k += 2) out.set(+parts[k], (out.get(+parts[k]) || '') + parts[k + 1]);
+  return out;
+}
+// The AI read adds diagram descriptions but can skip or summarise pages. Keep its version of each page, unless the
+// page is missing or much shorter than the PDF's own text; then put the PDF's text back for that page.
+function mergePdfText(pdfText, aiText, pages) {
+  const P = pageSegments(pdfText); const Q = pageSegments(aiText); const wc = (t) => wordCount(t);
+  if (pages <= 1 || !Q.size) {
+    if (pages > 1 && wc(pdfText) > 40) return { text: `${pdfText}\n\n[AI notes on the figures]\n${aiText}`, filled: 0 }; // no page markers: keep every page's own text
+    return { text: aiText, filled: 0 };
+  }
+  let filled = 0; const out = [];
+  for (let n = 1; n <= pages; n++) {
+    const pt = (P.get(n) || '').trim(); const qt = (Q.get(n) || '').trim();
+    if (!qt) { out.push(`[Page ${n}]\n${pt}`); if (wc(pt) >= 5) filled++; continue; }
+    if (wc(pt) >= 30 && wc(qt) < wc(pt) * 0.5) { out.push(`[Page ${n}]\n${qt}\n(Text on this page: ${pt})`); filled++; continue; }
+    out.push(`[Page ${n}]\n${qt}`);
+  }
+  return { text: out.join('\n\n'), filled };
+}
+// 3,4,5,9 → "3–5, 9"
+function compactNums(nums) {
+  const s = [...new Set(nums)].sort((x, y) => x - y); const out = [];
+  for (let k = 0; k < s.length; k++) { let j = k; while (j + 1 < s.length && s[j + 1] === s[j] + 1) j++; out.push(j > k ? `${s[k]}–${s[j]}` : `${s[k]}`); k = j; }
+  return out.join(', ');
+}
+// SmartArt (ppt/diagrams/data*.xml) and charts (ppt/charts/chart*.xml) keep their words outside the slide's own XML
+async function pptxExtras(zip, rels) {
+  const out = [];
+  for (const r of rels) {
+    const f = zip.file(r.target); if (!f) continue;
+    if (r.type.endsWith('/diagramData')) {
+      const t = xmlParas(await f.async('string'), 'a:p', 'a:t').filter(Boolean);
+      if (t.length) out.push(`(Diagram: ${t.join(' · ')})`);
+    } else if (r.type.endsWith('/chart')) {
+      const x = await f.async('string');
+      const title = xmlParas(x, 'a:p', 'a:t').filter(Boolean).join(' ');
+      const vals = [...x.matchAll(/<c:v>([^<]*)<\/c:v>/g)].map((m) => m[1].trim()).filter(Boolean);
+      const words = [...new Set(vals)].slice(0, 60);
+      if (title || words.length) out.push(`(Chart${title ? `: ${title}` : ''}${words.length ? ` — ${words.join(', ')}` : ''})`);
+    }
+  }
+  return out;
+}
 async function pptxRead(file) {
   await needZip(); const zip = await JSZip.loadAsync(await file.arrayBuffer());
   const order = await slideOrder(zip);
-  const texts = []; const perSlide = []; const usage = new Map();
+  const texts = []; const perSlide = []; const usage = new Map(); const picOnly = []; let extras = 0;
   for (const [idx, sl] of order.entries()) {
     const rels = await relsOf(zip, sl.path);
     const paras = xmlParas(await zip.file(sl.path).async('string'), 'a:p', 'a:t');
     const nrel = rels.find((r) => r.type.endsWith('/notesSlide'));
     const nf = nrel && zip.file(nrel.target);
     const notes = nf ? xmlParas(await nf.async('string'), 'a:p', 'a:t').filter((p) => !/^\d+$/.test(p)).join(' ') : '';
-    texts.push(`[Slide ${idx + 1}]\n${paras.join('\n')}${notes ? `\n(Speaker notes: ${notes})` : ''}`);
+    const extra = await pptxExtras(zip, rels); if (extra.length) extras += extra.length;
+    const body = [...paras, ...extra].filter((x) => String(x).trim());
+    if (!body.length && !notes) picOnly.push(idx + 1);
+    texts.push(`[Slide ${idx + 1}]\n${body.join('\n')}${notes ? `\n(Speaker notes: ${notes})` : ''}`);
     const imgs = [...new Set(rels.filter((r) => r.type.endsWith('/image') && r.mode !== 'External').map((r) => r.target))];
     perSlide.push(imgs); imgs.forEach((t) => usage.set(t, (usage.get(t) || 0) + 1));
   }
@@ -1553,7 +1627,7 @@ async function pptxRead(file) {
       } catch { /* unsupported image type */ }
     }
   }
-  return { text: texts.join('\n\n'), visuals };
+  return { text: texts.join('\n\n'), visuals, picOnly, extras };
 }
 async function docxText(file) {
   await needZip(); const zip = await JSZip.loadAsync(await file.arrayBuffer());
@@ -1741,6 +1815,18 @@ function coverageHTML(nb) {
   if (/lite/i.test(d.model || '')) bits.push('Built with the lighter backup model because the main one was busy. Rebuild later for a fuller kit.');
   return bits.length ? `<div class="small muted cov-line">${bits.map(esc).join(' ')}</div>` : '';
 }
+// A concept no card lists would never get a lesson: put it on the card whose slide range holds it (or the nearest).
+function adoptOrphans(d) {
+  const listed = new Set(d.cards.flatMap((c) => c.concept_ids || [])); if (!d.cards.length) return;
+  const first = (ref) => { const m = String(ref || '').match(/(\d+)/); return m ? +m[1] : null; };
+  const range = (c) => { const n = [...String(c.source_ref || '').matchAll(/(\d+)/g)].map((m) => +m[1]); return n.length ? [Math.min(...n), Math.max(...n)] : null; };
+  for (const c of d.concepts) {
+    if (listed.has(c.id)) continue;
+    const at = first(c.source_ref); let best = d.cards.length - 1; let bd = Infinity;
+    if (at != null) d.cards.forEach((card, k) => { const r = range(card); if (!r) return; const dist = at < r[0] ? r[0] - at : at > r[1] ? at - r[1] : 0; if (dist < bd) { bd = dist; best = k; } });
+    (d.cards[best].concept_ids ||= []).push(c.id); listed.add(c.id);
+  }
+}
 // The slides a lesson section covers: its card's source_ref range, stretched to the next card's start so no
 // slide falls between two sections.
 function sectionSlides(nb, i) {
@@ -1760,6 +1846,7 @@ function sectionSlides(nb, i) {
 }
 function applyDigest(nb, d, map = {}) {
   d.picture_questions ||= [];
+  adoptOrphans(d);
   // ids come from the AI and end up inside HTML attributes and links: keep them to safe characters
   const SAFE = /^[A-Za-z0-9_-]{1,24}$/; const rid = {};
   d.concepts.forEach((c, k) => { if (!SAFE.test(String(c.id))) { rid[c.id] = `c${k + 1}`; c.id = `c${k + 1}`; } });
@@ -4053,7 +4140,7 @@ ACT['exam-gen'] = async () => {
   try {
     if (S.status.claude) {
       // ask for a few spares: the blind key check below drops any question whose key the slides don't back up
-      const r = await ai('exam', { sources: aiSources(nb), concepts: nb.digest.concepts.map((c) => ({ id: c.id, name: c.name })), weak: weakConcepts(nb, 6).map((w) => w.c.name), count: count + Math.max(2, Math.ceil(count / 5)), seen: nb.seenExamQs.slice(-60) });
+      const r = await ai('exam', { sources: aiSources(nb), concepts: nb.digest.concepts.map((c) => ({ id: c.id, name: c.name })), weak: weakConcepts(nb, 6).map((w) => w.c.name), count: count + Math.max(2, Math.ceil(count / 5)), seen: nb.seenExamQs.slice(-60), units: kitUnits(nb).filter((u) => wordCount(u.text) >= 4).map((u) => u.ref) });
       questions = r.questions.filter((q) => q.type === 'short' || (q.options?.length >= 2 && q.options.includes(q.answer)));
       const kc = await keyCheck(nb, questions);
       if (kc) questions = questions.filter((_, k) => !kc.drop.has(k));
