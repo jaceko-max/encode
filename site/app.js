@@ -1284,7 +1284,7 @@ function renderSources(nb, el) {
     ${steps}${buildCard}
     ${has && !noKit ? `<div class="card overview row between">
       <div><h3 style="margin:0">${nb.digest ? (stale ? 'New material added' : 'Study kit ready ✓') : 'Ready to build your study kit'}</h3>
-      <div class="small muted">${nb.sources.length} source${nb.sources.length === 1 ? '' : 's'} · ${nb.sources.reduce((a, s) => a + wordCount(s.text), 0).toLocaleString()} words${nb.digest ? ` · ${nb.digest.concepts.length} concepts · ${nb.cards.length} recall cards` : ''}</div></div>
+      <div class="small muted">${nb.sources.length} source${nb.sources.length === 1 ? '' : 's'} · ${nb.sources.reduce((a, s) => a + wordCount(s.text), 0).toLocaleString()} words${nb.digest ? ` · ${nb.digest.concepts.length} concepts · ${nb.cards.length} recall cards` : ''}</div>${coverageHTML(nb)}</div>
       ${nb.digest && !stale ? `<button class="btn sm" data-act="build">↻ Rebuild</button>`
         : `<button class="btn primary lg" data-act="build">✨ ${nb.digest ? 'Rebuild' : 'Build'} study kit</button>`}
     </div>` : ''}
@@ -1636,6 +1636,8 @@ ACT.build = async () => {
     const { images, map } = await kitPictures(nb);
     UI.buildPics = images.length; const st = $('#buildStep'); if (st && images.length) st.textContent = `Reading your material + ${images.length} slide pictures…`;
     const d = await ai('digest', { sources: aiSources(nb), images });
+    d.model = d._model || ''; delete d._model;
+    await coverageCheck(nb, d);
     applyDigest(nb, d, map); await save(nb);
     UI.building = null; if (route().view === 'nb' && route().id === nb.id) { toast('Study kit ready ✨'); go(`#/nb/${nb.id}/pretest`); } else toast(`Study kit ready for “${nb.title}” ✨`, '', { label: 'Open', fn: () => go(`#/nb/${nb.id}/pretest`) });
   } catch (e) { UI.building = null; aiError(e); render(); }
@@ -1644,8 +1646,8 @@ ACT.build = async () => {
 // Phones lock after ~30 s and Safari then drops the long AI stream: keep the screen on while a build runs.
 async function keepAwake() { try { return (await navigator.wakeLock?.request('screen')) || null; } catch { return null; } }
 function letGo(wl) { try { wl?.release?.()?.catch?.(() => {}); } catch { /* already released */ } }
-// Slide pictures for the AI: up to 60, shrunk to ~800px so a whole deck fits in one request.
-async function kitPictures(nb, max = 30) {
+// Slide pictures for the AI: up to 40 (the most one request takes), shrunk so a whole deck fits.
+async function kitPictures(nb, max = 40) {
   await loadVisuals(nb);
   const all = [];
   for (const src of nb.sources) {
@@ -1663,6 +1665,98 @@ async function kitPictures(nb, max = 30) {
 async function shrinkDataUrl(src, max, q) {
   const img = new Image(); img.src = src; await img.decode();
   return bitmapToJpeg(img.width ? img : await createImageBitmap(img), max, q);
+}
+// ───────────── Coverage: make sure every slide/page with content made it into the kit ─────────────
+// The lecture split into slides/pages, raw text kept (sourcePages() normalises it for quote matching).
+// Sources without [Slide N]/[Page N] markers are cut into ~350-word parts.
+function kitUnits(nb) {
+  const many = nb.sources.length > 1; const units = [];
+  const short = (name) => String(name || '').replace(/\.[a-z0-9]+$/i, '').slice(0, 40);
+  for (const s of nb.sources) {
+    if (s.kind === 'guide') continue; // the study guide says what's tested; it isn't lecture content to cover
+    const pre = many ? `${short(s.name)} · ` : '';
+    const parts = String(s.text || '').split(/\[(Page|Slide) (\d+)\]/);
+    if (parts.length >= 3) {
+      for (let k = 1; k + 2 <= parts.length; k += 3) units.push({ src: s.name, n: +parts[k + 1], ref: `${pre}${parts[k]} ${parts[k + 1]}`, text: parts[k + 2].trim().slice(0, 4000) });
+    } else {
+      const w = String(s.text || '').split(/\s+/).filter(Boolean);
+      for (let k = 0, part = 1; k < w.length; k += 350, part++) units.push({ src: s.name, n: part, ref: `${short(s.name)}, part ${part}`, text: w.slice(k, k + 350).join(' ') });
+    }
+  }
+  return units;
+}
+const COVER_CHUNK = 14; // slides per check: small enough that the model reads every line of each one
+async function coverageCheck(nb, d) {
+  const all = kitUnits(nb); const units = all.filter((u) => wordCount(u.text) >= 4);
+  const st = { units: all.length, pictureOnly: all.length - units.length, checked: 0, content: 0, missing: [], added: 0, failed: [], at: Date.now() };
+  d.coverage = st; if (!units.length) return;
+  const chunks = []; let cur = []; let w = 0;
+  for (const u of units) { const uw = wordCount(u.text); if (cur.length && (cur.length >= COVER_CHUNK || w + uw > 3500)) { chunks.push(cur); cur = []; w = 0; } cur.push(u); w += uw; }
+  if (cur.length) chunks.push(cur);
+  const label = (ch) => (ch.length === 1 ? ch[0].ref : `${ch[0].ref} – ${ch[ch.length - 1].ref}`);
+  const cards = d.cards.map((c) => ({ title: c.title, source_ref: c.source_ref, points: c.points }));
+  const concepts = d.concepts.map((c) => c.name);
+  clearInterval(UI.buildTimer);
+  let done = 0; let next = 0; let stop = false; const results = new Array(chunks.length).fill(null);
+  const say = () => { const el = $('#buildStep'); if (el) el.textContent = `Checking every slide made it into your kit (${done} of ${chunks.length})…`; };
+  say();
+  const worker = async () => {
+    while (!stop && next < chunks.length) {
+      const k = next++;
+      try { results[k] = await ai('coverage', { cards, concepts, units: chunks[k].map((u) => ({ ref: u.ref, text: u.text })), label: label(chunks[k]) }); }
+      catch (e) { if (e.code === 'no_key') stop = true; } // out of AI: keep the kit we have, report what wasn't checked
+      done++; say();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  let id = Math.max(0, ...d.concepts.map((c) => +(String(c.id).match(/^c(\d+)$/)?.[1] || 0))) + 1;
+  const inserts = [];
+  results.forEach((r, k) => {
+    if (!r) { st.failed.push(label(chunks[k])); return; }
+    for (const u of r.units || []) { st.checked++; if (u.status !== 'no_content') st.content++; if (u.status === 'missing') st.missing.push(u.ref); }
+    for (const c of r.add_cards || []) {
+      const points = (c.points || []).filter(Boolean); if (!c.title || !points.length) continue;
+      const cs = (c.concepts || []).filter((x) => x?.name).map((x) => ({ id: `c${id++}`, name: x.name, definition: x.definition || '', why_it_matters: x.why_it_matters || '', source_ref: c.source_ref || '', visual_hint: x.visual_hint || '', mnemonic: x.mnemonic || '', image_ids: [] }));
+      if (!cs.length) cs.push({ id: `c${id++}`, name: c.title, definition: points[0], why_it_matters: '', source_ref: c.source_ref || '', visual_hint: '', mnemonic: '', image_ids: [] });
+      d.concepts.push(...cs);
+      for (const q of c.recall || []) if (q?.question && q?.answer) d.recall.push({ question: q.question, answer: q.answer, concept_id: cs[0].id, kind: q.kind || 'explain', quote: q.quote || '' });
+      inserts.push({ after: Math.max(0, Math.round(+c.after_card || 0)), card: { title: c.title, emoji: c.emoji || '📌', concept_ids: cs.map((x) => x.id), points, analogy: c.analogy || '', source_ref: c.source_ref || '', image_ids: [] } });
+      st.added++;
+    }
+  });
+  if (inserts.length) {
+    const n = d.cards.length; const at = (i) => inserts.filter((x) => Math.min(x.after, n) === i).map((x) => x.card);
+    const out = [...at(0)]; d.cards.forEach((c, i) => out.push(c, ...at(i + 1))); d.cards = out;
+  }
+}
+function coverageHTML(nb) {
+  const d = nb.digest; if (!d) return '';
+  const c = d.coverage; const bits = []; const pl = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+  if (!c) bits.push('This kit was built before the slide-by-slide coverage check. Rebuild to make sure every slide is in it.');
+  else {
+    if (c.checked) bits.push(c.added ? `Coverage check: ${pl(c.missing.length, 'slide')} had facts the first pass missed, so ${pl(c.added, 'card')} ${c.added === 1 ? 'was' : 'were'} added.` : 'Coverage check: every slide with content is in your kit.');
+    if (c.failed.length) bits.push(`Couldn’t check ${c.failed.join(', ')}. Rebuild to try again.`);
+    if (c.pictureOnly) bits.push(`${pl(c.pictureOnly, 'slide')} ${c.pictureOnly === 1 ? 'is' : 'are'} pictures only, so the check couldn’t read ${c.pictureOnly === 1 ? 'it' : 'them'}.`);
+  }
+  if (/lite/i.test(d.model || '')) bits.push('Built with the lighter backup model because the main one was busy. Rebuild later for a fuller kit.');
+  return bits.length ? `<div class="small muted cov-line">${bits.map(esc).join(' ')}</div>` : '';
+}
+// The slides a lesson section covers: its card's source_ref range, stretched to the next card's start so no
+// slide falls between two sections.
+function sectionSlides(nb, i) {
+  const cards = nb.digest?.cards || []; const c = cards[i]; if (!c) return {};
+  const nums = (ref) => { const out = []; for (const m of String(ref || '').replace(/source\s*\d+/gi, '').matchAll(/(\d+)\s*(?:[–—-]\s*(\d+))?/g)) { const a = +m[1]; const b = m[2] ? +m[2] : a; if (b >= a && b - a <= 30) out.push(a, b); else out.push(a); } return out; };
+  const mine = nums(c.source_ref); if (!mine.length) return {};
+  const lo = Math.min(...mine); let hi = Math.max(...mine);
+  const nx = nums(cards[i + 1]?.source_ref); const nextLo = nx.length ? Math.min(...nx) : null;
+  if (nextLo && nextLo > hi && nextLo - hi <= 6) hi = nextLo - 1;
+  const ref = String(c.source_ref || '').toLowerCase();
+  let units = kitUnits(nb).filter((u) => u.n >= lo && u.n <= hi);
+  const named = units.filter((u) => ref.includes(String(u.src).replace(/\.[a-z0-9]+$/i, '').toLowerCase().slice(0, 30)));
+  if (named.length) units = named;
+  let text = units.map((u) => `[${u.ref}]\n${u.text}`).join('\n\n');
+  if (text.length > 14000) text = text.slice(0, 14000);
+  return text.trim() ? { slides: text, slidesRef: c.source_ref || `slides ${lo}–${hi}` } : {};
 }
 function applyDigest(nb, d, map = {}) {
   d.picture_questions ||= [];
@@ -2067,6 +2161,7 @@ async function buildLesson(nb, i, { force = false, keep = null } = {}) {
         sources: aiSources(nb), index: i + 1, count: cards.length, title: c.title, points: c.points, analogy: c.analogy,
         concepts: (c.concept_ids || []).map((id) => nb.digest.concepts.find((x) => x.id === id)).filter(Boolean).map((x) => ({ id: x.id, name: x.name, definition: x.definition })),
         before: cards.slice(0, i).map((x) => x.title), after: cards.slice(i + 1).map((x) => x.title),
+        ...sectionSlides(nb, i),
       }));
       if (!data.steps.length) throw new Error('The lesson came back empty. Try again.');
       tidyDeep(data);

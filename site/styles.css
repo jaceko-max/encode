@@ -1437,3 +1437,6 @@ html .topbar .icon-btn.quiet:hover, html .topbar .icon-btn.quiet.on { background
 .donate-home .dh-btns { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .donate-home .fund-meter { max-width: 420px; }
 @media (max-width: 520px) { .donate-home .dh-btns { width: 100%; } .donate-home .dh-btns .btn { flex: 1; } }
+
+/* coverage check line on the Files page (Dec 14) */
+.cov-line { margin-top: 6px; max-width: 640px; }

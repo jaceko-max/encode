@@ -127,14 +127,16 @@
   }
 
   /** A Gemini call that moves to the next model if one is unavailable, out of quota or stuck in a queue. */
-  async function gemini(body, { model, onText, firstByteMs = 60000, tier = 'full' } = {}) {
-    const chain = model ? [model] : (await modelChain(tier)).slice(0, 7); // instant refusals cost ~0.2 s each
+  async function gemini(body, { model, onText, firstByteMs = 60000, tier = 'full', preferFull = false } = {}) {
+    let chain = model ? [model] : (await modelChain(tier)).slice(0, 7); // instant refusals cost ~0.2 s each
+    // study kits and lessons: every full model gets a turn before any Lite one (even a Lite pick in Settings)
+    if (preferFull && !model) { const lite = (id) => /lite/i.test(id); chain = [...chain.filter((id) => !lite(id)), ...chain.filter(lite)]; }
     let last, best; const deadline = Date.now() + Math.max(firstByteMs * 2, 120000);
     for (const m of chain) {
       if (Date.now() > deadline - 5000) break;
       const state = { sent: false }; const rec = { model: m, start: Date.now() }; attempts.push(rec); if (attempts.length > 30) attempts.shift();
       state.rec = rec;
-      try { const out = await geminiOnce(body, m, onText, Math.min(firstByteMs, deadline - Date.now()), state); rec.ms = Date.now() - rec.start; return out; }
+      try { const out = await geminiOnce(body, m, onText, Math.min(firstByteMs, deadline - Date.now()), state); rec.ms = Date.now() - rec.start; out.model = m; return out; }
       catch (e) {
         rec.ms = Date.now() - rec.start; rec.err = e.message.slice(0, 120);
         last = e; if (!best && e.status !== 404 && !(e.status === 403 && e.retry)) best = e;
@@ -218,7 +220,7 @@
     const i = [t.indexOf('{'), t.indexOf('[')].filter((x) => x >= 0).sort((a, b) => a - b)[0] ?? 0;
     return JSON.parse(t.slice(i));
   }
-  async function callJSON({ sources, task, parts, schema, thinking = 1024, maxTokens = 32768, wait = 90000, tier = 'full' }) {
+  async function callJSON({ sources, task, parts, schema, thinking = 1024, maxTokens = 32768, wait = 90000, tier = 'full', preferFull = false, withModel = false }) {
     const userParts = [...(typeof parts === 'string' ? [{ text: parts }] : parts || [])].filter((x) => x && (x.text || x.inlineData || x.fileData));
     if (!userParts.length) userParts.push({ text: 'Do the task above.' });
     // Same opening (persona, then the lecture) on every call, task rules after it: Gemini reuses an identical
@@ -230,12 +232,12 @@
       generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema, maxOutputTokens: maxTokens, thinkingConfig: { thinkingBudget: Math.max(thinking, 128) } },
     };
     let out;
-    try { out = await gemini(body, { firstByteMs: wait, tier }); }
+    try { out = await gemini(body, { firstByteMs: wait, tier, preferFull }); }
     catch (e) {
       // Older models don't know thinkingConfig; retry once without it.
-      if (/thinking/i.test(e.message)) { delete body.generationConfig.thinkingConfig; out = await gemini(body, { firstByteMs: wait, tier }); } else throw e;
+      if (/thinking/i.test(e.message)) { delete body.generationConfig.thinkingConfig; out = await gemini(body, { firstByteMs: wait, tier, preferFull }); } else throw e;
     }
-    try { return parseJSON(out.text); }
+    try { const j = parseJSON(out.text); if (withModel && j && typeof j === 'object') j._model = out.model || ''; return j; }
     catch {
       if (out.finish === 'MAX_TOKENS') throw new AIErr('The answer was too long and got cut off. Try with less material (or split the lecture into two notebooks).');
       throw new AIErr('The AI’s answer wasn’t in the expected format. Please try again.');
@@ -292,6 +294,14 @@
     paragraph: obj({ score: N, verdict: { type: 'string', enum: ['correct', 'partial', 'incorrect'] }, covered: SA, missing: SA, misconceptions: SA, feedback: S }),
     videoPlan: obj({ searches: arr(obj({ query: S, concept_id: S, level: S, why: S, watch_for: SA })) }),
     keyCheck: obj({ items: arr(obj({ n: N, pick: S, answerable: { type: 'boolean' }, another_defensible: { type: 'boolean' }, evidence: S })) }),
+    coverage: obj({
+      units: arr(obj({ ref: S, status: { type: 'string', enum: ['covered', 'missing', 'no_content'] }, missing: SA })),
+      add_cards: arr(obj({
+        title: S, emoji: S, source_ref: S, after_card: N, points: SA, analogy: S,
+        concepts: arr(obj({ name: S, definition: S, why_it_matters: S, mnemonic: S, visual_hint: S })),
+        recall: arr(obj({ question: S, answer: S, kind: { type: 'string', enum: ['define', 'explain', 'compare', 'apply', 'sequence'] }, quote: S })),
+      })),
+    }),
   };
   // One shared accuracy rule for every task that writes study content (A4 in review_learning.md).
   const FAITHFUL = `ACCURACY: stay faithful to the lecture material ("according to these slides"). Never invent numbers, normal
@@ -327,7 +337,8 @@ the squeeze"). Use comparisons to everyday things (doors, pumps, water balloons,
 "It's important to note", "Let's explore", "Welcome"). If a sentence doesn't teach something, cut it.
 - intro: 1–2 sentences, ≤35 words total: what this section is and why it matters.
 - prior: 0–2 refreshers of background they need, ≤15 words each. [] if nothing is needed.
-- steps: 3–6 small steps, simple → complex, that together cover every key point. Each step:
+- steps: 3–8 small steps, simple → complex, that together cover every key point AND every testable fact on THIS
+  SECTION'S SLIDES when they are given (use more steps for a dense section; never drop a fact to stay short). Each step:
   title: ≤5 words, plain words.
   plain: the whole step in ONE everyday sentence a 12-year-old gets, with no technical terms at all (≤18 words).
   explain: Markdown. Line 1: the core idea in ONE sentence (≤20 words). Then 2–3 bullets ("- "), each ≤14 words.
@@ -492,18 +503,27 @@ mode "question": answer their question using the lecture material; if it goes be
 from general knowledge and say so. Don't repeat earlier help word for word.
 In every mode, use the lecture material (when given) as the source of truth and don't add facts the step didn't teach.
 ${FAITHFUL}`,
-    digest: `Build a complete study kit from the lecture material. Requirements:
+    digest: `Build a complete study kit from the lecture material. Students are tested on ALL of it, so the kit must
+COVER EVERYTHING, not just the headline ideas.
+COVERAGE COMES FIRST: every slide or page with testable content (a fact, term, structure, function, location, step of a
+process, number, list, exception, comparison, cause and effect, or clinical note) must show up in at least one card point
+AND in at least one concept or recall question. Never skip a detail because it seems minor: exams test details. Only
+title slides, outlines, objectives lists, reference lists and decorative slides may be left out. When you have to
+choose, choose MORE coverage and shorter wording, not fewer topics.
+Requirements:
 - title: a short name for this lecture. overview: 2–3 sentences on the big picture.
-- concepts: the 8–20 most testable ideas, ids "c1", "c2", … in lecture order. definition: plain language, ≤35 words.
+- concepts: __CONCEPTS__ ideas that together cover every testable topic, ids "c1", "c2", … in lecture order. definition: plain language, ≤35 words.
   why_it_matters: one sentence (clinical relevance when it fits). source_ref: where it appears ("Slide 4", "p. 3"); if the material has no slides or pages, use the source's name.
   visual_hint: a concrete simple diagram that would explain it (what is drawn, arrows, labels) for an illustrator.
   mnemonic: a vivid, slightly silly memorable scene or phrase that encodes the idea.
-- cards: 5–12 visual summary cards following the lecture's order. One fitting emoji, 3–5 points of ≤18 words each,
-  one everyday analogy, the concept ids it covers, and a source_ref.
-- concept_map: 10–25 nodes (ids "n1"…; label ≤5 words; group = topic cluster name) and edges whose label is a short verb
+- cards: __CARDS__ visual summary cards that follow the lecture's order with no gaps: each card covers one run of
+  neighbouring slides/pages, and together the cards cover every slide/page with content. One fitting emoji, 3–8 points
+  of ≤22 words each (put every testable fact from those slides in a point), one everyday analogy, the concept ids it
+  covers, and a source_ref giving the whole range it covers ("Slides 12–15", "pp. 3–4").
+- concept_map: 10–__NODES__ nodes (ids "n1"…; label ≤5 words; group = topic cluster name) and edges whose label is a short verb
   phrase ("causes", "part of", "inhibits", "leads to"). Every edge must reference existing node ids. Make it connected.
 - pretest: 6 short-answer questions on the key ideas that a student who has not studied yet would probably miss.
-- recall: 18–30 retrieval questions mixing kinds: define, explain (why/how — at least a third), compare, apply (a short
+- recall: __RECALL__ retrieval questions, spread across EVERY card (at least 2 per card), mixing kinds: define, explain (why/how — at least a third), compare, apply (a short
   clinical or real-life scenario), sequence (put steps in order). Answers are the essential points, ≤40 words.
 - feynman_prompts: 5–10 prompts asking the student to explain a major concept simply (to a patient, a 12-year-old, a classmate).
 Every concept_id must be one of the concept ids. Only test what the material actually supports.
@@ -523,6 +543,21 @@ Don't turn the guide itself into a concept list; use the lecture material for th
 
 QUOTES: on every pretest, recall and picture question, quote = up to 20 words copied EXACTLY, character for character,
 from the material (or the text printed on that slide) that support the answer. Copy, never reword: the app checks it.
+${FAITHFUL}`,
+    coverage: `You check a study kit for gaps. You get the kit's cards (with their points) and some slides/pages of the
+lecture, each in a <unit ref="…"> tag. For EACH unit decide:
+- "no_content": a title slide, outline, objectives list, references, blank or decorative slide; nothing to learn.
+- "covered": every testable fact on it (terms, structures, functions, locations, steps, numbers, lists, exceptions,
+  comparisons, clinical notes) is stated in some card point. Being on the same topic is NOT enough: the fact itself
+  must be there.
+- "missing": at least one testable fact on it is in no card point. List each missing fact (≤20 words each).
+Then add_cards: new cards that teach every missing fact, so nothing on these units is left out. Group neighbouring
+missing facts into one card (a card per 1–4 units). Each card: title, emoji, source_ref (the units it covers, e.g.
+"Slides 14–16"), after_card (the number of the existing card it should come right after in lecture order; 0 = before
+the first), 3–8 points of ≤22 words, an everyday analogy, 1–3 concepts (name, plain definition ≤35 words, why it
+matters, a silly mnemonic, a simple diagram idea), and 2–4 recall questions (answers ≤40 words; quote = up to 20 words
+copied EXACTLY from the unit text that supports the answer). If nothing is missing, add_cards is [].
+Use only what the units say. Never invent facts.
 ${FAITHFUL}`,
     grade: `Grade the student's typed answer to a retrieval question. Judge meaning, not wording — accept synonyms,
 abbreviations and minor misspellings of terms. "correct" = all essential points; "partial" = some essential points or
@@ -603,7 +638,26 @@ For each topic, write the YouTube search that will surface a great teaching vide
         parts.push({ text: `[${im.id}] ${im.label || ''}` }, { inlineData: { mimeType: 'image/jpeg', data: im.data } });
       }
       parts.push({ text: (imgs.length ? `${imgs.length} slide pictures are attached above. ` : 'No slide pictures are attached. ') + 'Build the study kit now.' });
-      return callJSON({ sources: p.sources, task: TASK.digest, parts, schema: SCHEMA.digest, thinking: 2048, maxTokens: 65536, wait: 240000 });
+      // How big the kit should be grows with the lecture: a 90-slide deck can't fit in 12 cards.
+      const all = (p.sources || []).map((x) => String(x.text || '')).join('\n');
+      const units = (all.match(/\[(?:Page|Slide) \d+\]/g) || []).length; const words = (all.match(/\S+/g) || []).length;
+      const size = Math.max(units, Math.round(words / 120));
+      const cards = Math.min(36, Math.max(5, Math.ceil(size / 4))); const concepts = Math.min(60, Math.max(8, Math.ceil(size / 2)));
+      const recall = Math.min(100, Math.max(18, cards * 3)); const nodes = Math.min(40, Math.max(25, Math.ceil(concepts * 0.7)));
+      const task = TASK.digest.replace('__CONCEPTS__', `${Math.max(8, Math.round(concepts * 0.7))}–${concepts}`).replace('__CARDS__', `${Math.max(5, Math.round(cards * 0.7))}–${cards}`)
+        .replace('__RECALL__', `${Math.max(18, Math.round(recall * 0.7))}–${recall}`).replace('__NODES__', String(nodes));
+      return callJSON({ sources: p.sources, task, parts, schema: SCHEMA.digest, thinking: 2048, maxTokens: 65536, wait: 240000, preferFull: true, withModel: true });
+    },
+    // Second pass: one slice of the lecture at a time, check that every slide/page made it into the kit and write
+    // cards for anything that didn't. A slice is small, so the model reads every line of it closely.
+    async coverage(p) {
+      const kit = (p.cards || []).map((c, i) => `[card ${i + 1}] ${c.title} (${c.source_ref || 'no ref'})\n${(c.points || []).map((x) => `  - ${x}`).join('\n')}`).join('\n');
+      const msg = [`THE STUDY KIT SO FAR (${(p.cards || []).length} cards, in lecture order):`, kit,
+        (p.concepts || []).length ? `Concepts already in the kit: ${p.concepts.join('; ')}` : '',
+        `\nTHE SLIDES/PAGES TO CHECK (${p.units.length}, from ${p.label}):`,
+        ...p.units.map((u) => `<unit ref="${String(u.ref).replace(/"/g, "'")}">\n${u.text || '(no text on this slide)'}\n</unit>`),
+        'Check every unit now.'].filter(Boolean).join('\n');
+      return callJSON({ sources: null, task: TASK.coverage, parts: msg, schema: SCHEMA.coverage, thinking: 1024, maxTokens: 24000, wait: 150000, preferFull: true });
     },
     lesson(p) {
       const msg = [`Section ${p.index} of ${p.count}: ${p.title || ''}`, 'Key points:', ...(p.points || []).map((x) => `- ${x}`),
@@ -611,8 +665,9 @@ For each topic, write the YouTube search that will surface a great teaching vide
         ...(p.concepts || []).map((c) => `- ${c.id ? `[${c.id}] ` : ''}${c.name}: ${c.definition}`),
         (p.before || []).length ? `Earlier sections (already taught): ${p.before.join('; ')}` : 'This is the first section.',
         (p.after || []).length ? `Later sections (don't cover yet): ${p.after.join('; ')}` : 'This is the last section.',
+        p.slides ? `THIS SECTION'S SLIDES (${p.slidesRef}). Teach every testable fact on them, not only the key points above:\n${p.slides}` : '',
         'Write the lesson for this section now.'].filter(Boolean).join('\n');
-      return callJSON({ sources: p.sources, task: TASK.lesson, parts: msg, schema: SCHEMA.lesson, thinking: 1024, maxTokens: 12000, wait: 120000 });
+      return callJSON({ sources: p.sources, task: TASK.lesson, parts: msg, schema: SCHEMA.lesson, thinking: 1024, maxTokens: 16000, wait: 120000, preferFull: true });
     },
     section_test(p) {
       const msg = [`Section: ${p.title || ''}`,
